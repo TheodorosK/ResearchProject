@@ -5,7 +5,11 @@ installers. This table tracks where each milestone stands. Numbers in the specif
 thresholds, temperatures) are starting points: where a labelled test set exists, they are replaced
 by measured values, and the change is noted here and in the README.
 
-Status: ✅ done · 🟡 partly done (what exists is named) · ⬜ not started
+Status: ✅ done · 🟡 partly done (what exists is named) · ⬜ not started · 💤 later · ❌ dropped
+
+**Plan (2026-12-01):** build the milestones that can be built and tested now, then release **0.9** as
+Mac and Windows installers for hands-on testing before the next phase. Milestone 22 (redesign)
+follows feedback on 0.9.
 
 | # | Milestone | Status | Already in Lumen / notes |
 |---|---|---|---|
@@ -21,14 +25,14 @@ Status: ✅ done · 🟡 partly done (what exists is named) · ⬜ not started
 | 10 | Decisive moment and burst culling | 🟡 | Bursts, best frame by faces (focus, eyes, smile), culling view with compare and face zoom. Missing: stacks in the grid, emotional peak, subject separation. |
 | 11 | Photographic DNA analytics | ⬜ | |
 | 12 | Visual counterpoint and diptychs | ⬜ | |
-| 13 | Field notes and voice memos | ⬜ | Text in photos (OCR) is searchable; notes are not. |
+| 13 | Field notes and voice memos | ❌ | Dropped (decision, 2026-12-01). |
 | 14 | Contact sheet / zine PDF, alt text | 🟡 | Web gallery and slideshow video export exist. Missing: PDF, alt text. |
 | 15 | Photo critique and recommendations | 🟡 | Sharpness and clipping are measured for best shots. Missing: tilt, shake, border checks, recommendations, critique panel. |
 | 16 | Style spectrum | ⬜ | |
 | 17 | Visual lineage | ⬜ | |
 | 18 | Visual echoes across time | ⬜ | GPS and dates are stored. |
 | 19 | Emergent photo essays | 🟡 | Memories group by time and trips. Missing: clustering by look and feeling. |
-| 20 | Mood-to-develop XMP recipes | ⬜ | |
+| 20 | Mood-to-develop XMP recipes | 💤 | Future feature, not for now (decision, 2026-12-01). |
 | 21 | RAW-vs-edit drift | ⬜ | RAW+JPEG pairs are recognised. |
 | 22 | Design system and three workspaces | ⬜ | |
 | 23 | External editor round-trip and watcher | 🟡 | Live folder watching; "open in default app". Missing: XMP-change sync, preferred editor. |
