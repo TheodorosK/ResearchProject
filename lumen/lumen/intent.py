@@ -49,6 +49,7 @@ SLOT_WORDS = [
 _COMPILED = [(re.compile(r"(?<!\w)(?:" + pat + r")" + (r"(?!\w)" if pat.isascii() else r"\w*"), re.IGNORECASE), slot)
              for pat, slot in SLOT_WORDS]
 _SMALL = {"a", "an", "the", "of", "with", "and", "in", "on", "at", "by", "to", "through", "heavy", "lots", "some", "very",
+          "i", "i'm", "im", "am", "me", "my", "feel", "feeling", "so", "really", "είμαι", "νιώθω",
           "με", "σε", "στο", "στη", "στην", "και", "του", "της", "το", "τα", "η", "ο", "ένας", "μια", "ένα"}
 
 # What a feeling tends to move like, when the search doesn't say.

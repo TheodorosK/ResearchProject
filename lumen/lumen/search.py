@@ -6,7 +6,7 @@ from datetime import datetime
 
 import numpy as np
 
-from . import colors as colour, dates, db, deep, embedder, faces, feelings, ocr, places, quality
+from . import colors as colour, dates, db, deep, embedder, faces, feelings, intent, ocr, places, quality, signals
 from .vectors import index
 
 # Cutoffs on a robust z-score (median/MAD of the whole library), so they hold for any model and
@@ -166,7 +166,7 @@ def understand(raw: str):
     positive = _strip_filler(positive)
     label, everyone = expression_in_query(positive)
     felt = [name for name, _ in feelings.found(positive)]
-    return {"feelings": felt, "positive": positive, "negatives": negatives, "phrases": phrases, "tags": tags, "favourites": favourites,
+    return {"slots": intent.parse(positive) if positive else None, "feelings": felt, "positive": positive, "negatives": negatives, "phrases": phrases, "tags": tags, "favourites": favourites,
             "people": people, "places": where,
             "when": when, "expression": label, "everyone": everyone, "tone": tone_in_query(positive, negatives)}
 
@@ -292,6 +292,11 @@ FEELING_MIX = 0.6   # share of the query given to what a named feeling looks lik
 PROTOTYPE_MIX = 0.5  # share of the ranking given to the learned emotion prototype (measured on Emotion6, README)
 # A search that names a subject and a feeling ("street photography" + melancholy): a result is
 # "Spot on" only if each part matches on its own (z-scores against the library), not just the blend.
+# Slot words (signals.py): a small boost for what a search names explicitly ("a running dog", "rain",
+# "silhouette"), smaller for movement a feeling implies. Measured (README): on 3,000 literal caption
+# searches 0.15 is neutral and 0.3+ hurts; implied movement made no measurable difference.
+SLOT_WEIGHT, IMPLIED_WEIGHT = 0.15, 0.1
+SLOT_FAMILIES = ("framing", "mood", "comp", "style")
 PART_SPOT_ON = 1.5    # both parts at least this for "Spot on"
 PART_STRONG = 0.5     # both parts at least this for "Strong"; otherwise at most "Possible"
 REASON_STRONG, REASON_SOME = 2.5, 1.0   # how a part's z-score is described in a result's reasons
@@ -352,11 +357,11 @@ def _rank(scores, ids, limit, min_z, mask=None, exclude=(), min_count=0, bonus=N
 
 
 def text_search(raw: str, limit=300, filters=None, min_z=TIER_MAYBE, min_count=MIN_RESULTS, sort="relevance",
-                like=(), dislike=(), colors=(), feel="both"):
+                like=(), dislike=(), colors=(), feel="both", ignore=()):
     """feel: where a feeling the search names should be found: "photo" (the mood of the whole picture),
     "people" (on the faces of the people in it, photos with people only) or "both"."""
     hits = _text_search(raw, limit, filters, min_z, min_count, like=like, dislike=dislike, colors=colors,
-                        feel=feel if feel in feelings.SCOPES else "both")
+                        feel=feel if feel in feelings.SCOPES else "both", ignore=tuple(ignore))
     if sort == "quality":
         s = quality.scores()
         order = {"best": 0, "good": 1, "maybe": 2}
@@ -368,11 +373,39 @@ def _person_photo_ids():
     return {r["photo_id"] for r in db.q("SELECT DISTINCT photo_id FROM faces WHERE kind='person'")}
 
 
-def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), colors=(), feel="both"):
+def _drop_slots(u, ignore):
+    """Take slots the person dismissed (the × on a pill) out of an understood search."""
+    if "feelings" in ignore and u["feelings"]:
+        named = {w for _, ws in feelings.found(u["positive"]) for w in ws}
+        u["positive"] = " ".join(w for w in u["positive"].split() if feelings._norm(w) not in named)
+        u["feelings"] = []
+        u["slots"] = intent.parse(u["positive"]) if u["positive"] else None
+    sl = u.get("slots")
+    if sl:
+        if "movement" in ignore:
+            sl["movement"], sl["implied_movement"] = None, []
+        for fam in SLOT_FAMILIES:
+            if fam in ignore:
+                sl[fam] = []
+    return u
+
+
+def _slot_labels(sl):
+    """[(family, label, weight)] a search's slots boost."""
+    if not sl:
+        return []
+    out = [(fam, lab, SLOT_WEIGHT) for fam in SLOT_FAMILIES for lab in sl[fam]]
+    if sl["movement"]:
+        out.append(("motion", sl["movement"], SLOT_WEIGHT))
+    out += [("motion", lab, IMPLIED_WEIGHT) for lab in sl["implied_movement"]]
+    return out
+
+
+def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), colors=(), feel="both", ignore=()):
     ids, mat = index.snapshot()
     if not len(ids):
         return []
-    u = understand(raw)
+    u = _drop_slots(understand(raw), ignore)
     positive, negatives, people = u["positive"], u["negatives"], u["people"]
     if not (positive or negatives or people or u["places"] or u["when"] or like or u["phrases"] or colors
             or u["tags"] or u["favourites"]):
@@ -469,6 +502,10 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
         # search is about a feeling in the whole photo ("I am sad"): a sad scene needs no sad face.
         no_face = 0.0 if felt and feel == "both" and not people else -0.5
         bonus = bonus + np.where(np.isnan(p), no_face, EXPRESSION_WEIGHT * (np.nan_to_num(p) - 0.3)) / len(labels)
+    slot_z = {}
+    for fam, lab, w in _slot_labels(u.get("slots")):
+        z = slot_z[(fam, lab)] = np.nan_to_num(signals.z_for(ids, fam, lab))
+        bonus = bonus + w * np.clip(z, 0, 3)
     if negatives:
         # Push down photos that look like what the user excluded.
         neg = np.stack([embedder.embed_query(n) for n in negatives])
@@ -478,11 +515,11 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
     for h in hits:
         if h["id"] in moments:
             h["t"] = moments[h["id"]]
-    _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits if positive else {})
+    _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits if positive else {}, slot_z)
     return hits
 
 
-def _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits):
+def _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits, slot_z=None):
     """Give each result its reasons ("Looks like street photography", "Strongly melancholic", "In Crete"),
     and keep "Spot on" for results where the subject and the feeling both match on their own."""
     if not hits:
@@ -513,6 +550,18 @@ def _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits):
                 reasons.append(feelings.FACE_WORDS.get(label, label))
         if text_hits.get(h["id"]):
             reasons.append("Has those words written in it")
+        for (fam, lab), zz in (slot_z or {}).items():
+            if k is not None and zz[k] >= REASON_SOME:
+                reasons.append(signals.WORDS[lab][0].upper() + signals.WORDS[lab][1:])
+        # Component scores, for the breakdown in the viewer and the sliders on the results page.
+        if k is not None and (zs is not None or zf is not None or slot_z or felt):
+            parts = {"subject": zs, "feeling": zf}
+            if slot_z or felt:
+                parts["still"] = float(_motion_z(ids, "still")[k])
+                parts["dynamic"] = float(_motion_z(ids, "dynamic")[k])
+            for (fam, lab), zz in (slot_z or {}).items():
+                parts[f"{fam}:{lab}"] = float(zz[k])
+            h["parts"] = {n: round(v, 2) for n, v in parts.items() if v is not None}
         if zs is not None and zf is not None:
             weakest = min(zs, zf)
             if h["tier"] == "best" and weakest < PART_SPOT_ON:
@@ -525,6 +574,10 @@ def _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits):
                 reasons.append(f"Not very {felt_words}")
         if reasons:
             h["reasons"] = reasons
+
+
+def _motion_z(ids, label):
+    return np.nan_to_num(signals.z_for(ids, "motion", label))
 
 
 _frames_cache = {"key": None}

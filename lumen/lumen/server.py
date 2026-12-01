@@ -671,9 +671,10 @@ def do_search(
     sort: str = "relevance", like: str | None = None, dislike: str | None = None, colors: str | None = None,
     remember: bool = False, deep: bool = False, copies: bool | None = None,
     camera: str | None = None, lens: str | None = None, date_from: str | None = None, date_to: str | None = None,
-    feel: str = "both",
+    feel: str = "both", ignore: str | None = None,
 ):
     require_model()
+    ignored = tuple(x for x in (ignore or "").split(",") if x in ("feelings", "movement", "framing", "mood", "comp", "style"))
     if feel not in ("photo", "people", "both"):
         raise HTTPException(400, "feel must be photo, people or both")
     if remember and q.strip():
@@ -681,7 +682,8 @@ def do_search(
     like_ids, dislike_ids = _ids_param(like), _ids_param(dislike)
     hits = search.text_search(q, limit, sort=sort, filters=filters_from(folder_id, year_from, year_to, collection_id,
                                                                     camera, lens, date_from, date_to),
-                              like=like_ids, dislike=dislike_ids, colors=_hex_param(colors), feel=feel)
+                              like=like_ids, dislike=dislike_ids, colors=_hex_param(colors), feel=feel,
+                              ignore=ignored)
     hidden = 0
     if not (copies if copies is not None else not config.COLLAPSE_COPIES):
         # The same picture saved several times would otherwise fill the top of the results.
@@ -689,14 +691,17 @@ def do_search(
     looked = 0
     if deep and q.strip() and rerank.settings()["enabled"]:
         hits, looked = rerank.apply(hits, q)
-    u = search.understand(q)
+    u = search._drop_slots(search.understand(q), ignored)
     label = u["expression"]
     expression = {"label": label, "emoji": faces.EXPRESSION_EMOJI[label], "everyone": u["everyone"]} if label else None
     return {"query": q, "parsed": {"positive": u["positive"], "negatives": u["negatives"], "people": u["people"],
                                    "phrases": u["phrases"], "colors": _hex_param(colors),
                                    "places": [p["label"] for p in u["places"]], "when": u["when"].label or None,
                                    "expression": expression, "tone": {-1: "dark", 1: "bright"}.get(u["tone"]),
-                                   "feelings": u["feelings"], "feel": feel,
+                                   "feelings": u["feelings"], "feel": feel, "slots": u.get("slots"),
+                                   "ignored": list(ignored),
+                                   "tiers": {"best": search.TIER_BEST, "good": search.TIER_GOOD, "maybe": search.TIER_MAYBE,
+                                             "part_spot_on": search.PART_SPOT_ON, "part_strong": search.PART_STRONG},
                                    "like": like_ids, "dislike": dislike_ids},
             "items": _with_copy_names(hydrate(hits)), "indexed": len(index), "deep": looked,
             "hidden_copies": hidden}

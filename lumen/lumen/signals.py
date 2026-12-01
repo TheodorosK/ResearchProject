@@ -135,6 +135,15 @@ def z(family, label, ids=None):
     return np.array([col[st["pos"][int(i)]] if int(i) in st["pos"] else np.nan for i in ids], dtype=np.float32)
 
 
+def z_for(ids, family, label):
+    """z-scores aligned with `ids` (the index snapshot search works on): the cached column when it is
+    the same snapshot, else looked up photo by photo."""
+    st = _state()
+    if len(st["ids"]) == len(ids) and (st["ids"] is ids or np.array_equal(st["ids"], ids)):
+        return st["Z"][:, st["col"][(family, label)]]
+    return z(family, label, ids)
+
+
 def of_photo(photo_id):
     """{family: {label: z}} for one photo, or None if it isn't indexed."""
     st = _state()
