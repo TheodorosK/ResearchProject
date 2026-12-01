@@ -47,6 +47,10 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: lumen/packaging/dist
         run: |
+          # No Developer ID yet: sign the whole bundle ad hoc so macOS shows "unidentified developer"
+          # (which System Settings → Privacy & Security → Open Anyway allows) rather than "damaged".
+          codesign --force --deep --sign - Lumen.app
+          codesign --verify --deep --strict --verbose=2 Lumen.app
           mkdir dmg
           cp -R Lumen.app dmg/
           ln -s /Applications dmg/Applications

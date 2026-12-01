@@ -323,8 +323,10 @@ OpenStreetMap contributors, © CARTO.
 `packaging/lumen.spec` builds a double-click app with [PyInstaller](https://pyinstaller.org)
 (`pyinstaller packaging/lumen.spec` from this folder). The GitHub workflow
 `.github/workflows/lumen-desktop.yml` builds Windows, macOS and Linux versions. Run it by hand or push
-a `lumen-v*` tag. The macOS app isn't notarised, so the first time, right-click it and choose
-**Open**.
+a `lumen-v*` tag. The macOS app isn't notarised. The first time, open it once, then go to **System
+Settings → Privacy & Security** and click **Open Anyway** (on macOS 15 and later, right-click → Open no
+longer works). If macOS says Lumen is damaged, run `xattr -dr com.apple.quarantine /Applications/Lumen.app`
+in Terminal. Lumen has no Dock icon: it lives in the menu bar and opens in your browser.
 
 ## Development
 
