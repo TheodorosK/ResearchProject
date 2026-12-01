@@ -116,6 +116,21 @@ def describe(photo_id: int, max_tags=8):
     return {"tags": tags, "caption": caption(best_by_role)}
 
 
+def best_by_role(photo_id: int, min_z=2.0):
+    """{role: (tag, z)} with each role's best tag at or above min_z (a looser bar than the tags)."""
+    v = index.vector_of(photo_id)
+    if v is None:
+        return {}
+    st = _stats()
+    z = (v @ st["vecs"].T - st["med"]) / st["mad"]
+    out = {}
+    for k in np.argsort(-z):
+        if z[k] < min_z:
+            break
+        out.setdefault(st["roles"][k], (st["tags"][k], float(z[k])))
+    return out
+
+
 def caption(parts):
     subject, setting = parts.get("subject"), parts.get("setting")
     activity, moment, style = parts.get("activity"), parts.get("moment"), parts.get("style")

@@ -725,3 +725,7 @@ textarea.input { height: auto; min-height: 72px; padding: 10px 14px; resize: ver
 .zine-join { width: 26px; flex: none; display: flex; justify-content: center; }
 .zine-join i { width: 14px; height: 4px; border-radius: 2px; background: #22a06b; display: block; }
 .zine-join i.jump { background: #e5533d; }
+
+.export-form fieldset { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }
+.export-form legend { font-weight: 600; margin-bottom: 6px; }
+.export-form label { display: flex; gap: 8px; align-items: baseline; }

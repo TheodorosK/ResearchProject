@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, signals, taste, exif, vibe, critique, insights, zine
+from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, signals, taste, exif, vibe, critique, insights, zine, export
 from .indexer import delete_photos, preview_path, switch_model, watcher, worker
 from .vectors import index
 
@@ -530,6 +530,7 @@ def photo_detail(photo_id: int):
         "quality": quality.scores().get(photo_id, (None, None))[1],
         "text": ocr.text_of(photo_id),
         "seen": describe.describe(photo_id),
+        "alt": export.alt_text(photo_id),
         "deep": deep.get(photo_id),
         "style": signals.spectrum(photo_id),
         "lineage": signals.lineage(photo_id),
@@ -1100,28 +1101,63 @@ def freeze_collection(cid: int):
     return collection_dict(collection_or_404(cid))
 
 
-@app.get("/api/collections/{cid}/export")
-def export_collection(cid: int, background: BackgroundTasks):
-    c = collection_or_404(cid)
-    paths = [r["path"] for r in db.q(
-        f"SELECT path FROM photos WHERE id IN ({','.join('?' * len(ids))})", ids
-    )] if (ids := collection_photo_ids(c)) else []
+def _safe_name(name, default):
+    return "".join(ch for ch in name if ch.isalnum() or ch in " -_").strip() or default
+
+
+def _zip_response(background, photo_ids, name, privacy="keep", max_edge=None, captions=False, numbered=False):
+    if privacy not in export.PRIVACY:
+        raise HTTPException(400, f"privacy must be one of {', '.join(export.PRIVACY)}")
     tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
-    used = set()
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:  # photos are already compressed
-        for p in paths:
-            if not os.path.exists(p):
-                continue
-            name, n = os.path.basename(p), 1
-            while name.lower() in used:
-                stem, ext = os.path.splitext(os.path.basename(p))
-                name, n = f"{stem} ({n}){ext}", n + 1
-            used.add(name.lower())
-            z.write(p, name)
-    tmp.close()
+    try:
+        export.write_zip(tmp, photo_ids, privacy, max_edge, captions, numbered)
+    finally:
+        tmp.close()
     background.add_task(os.unlink, tmp.name)
-    safe = "".join(ch for ch in c["name"] if ch.isalnum() or ch in " -_").strip() or "collection"
-    return FileResponse(tmp.name, media_type="application/zip", filename=f"{safe}.zip")
+    return FileResponse(tmp.name, media_type="application/zip", filename=f"{_safe_name(name, 'photos')}.zip")
+
+
+@app.get("/api/collections/{cid}/export")
+def export_collection(cid: int, background: BackgroundTasks, privacy: str = "keep", max_edge: int | None = None,
+                      captions: bool = False):
+    c = collection_or_404(cid)
+    return _zip_response(background, collection_photo_ids(c), c["name"], privacy, max_edge, captions)
+
+
+class ExportIn(BaseModel):
+    photo_ids: list[int] = Field(min_length=1, max_length=5000)
+    privacy: str = "keep"                 # keep | no_location | none
+    max_edge: int | None = Field(default=None, ge=320, le=12000)
+    captions: bool = False                # add captions.csv with alt text and captions
+    numbered: bool = False                # prefix files with their position (for a sequence)
+    title: str = Field(default="Photos", max_length=120)
+
+
+@app.post("/api/export")
+def export_photos(body: ExportIn, background: BackgroundTasks):
+    """A zip of the photos, with location or all metadata removed if asked, and optional captions."""
+    return _zip_response(background, body.photo_ids, body.title, body.privacy, body.max_edge, body.captions, body.numbered)
+
+
+@app.post("/api/export/contact-sheet")
+def export_contact_sheet(body: ExportIn):
+    data = export.contact_sheet(body.photo_ids[:600], body.title)
+    return Response(data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{_safe_name(body.title, "contact sheet")} - contact sheet.pdf"'})
+
+
+@app.post("/api/export/zine")
+def export_zine(body: ExportIn):
+    data = export.zine_pdf(body.photo_ids[:200], body.title, body.captions)
+    return Response(data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{_safe_name(body.title, "zine")}.pdf"'})
+
+
+@app.get("/api/photos/{photo_id}/alt")
+def photo_alt(photo_id: int):
+    """Alt text and a caption for sharing, from what Lumen sees."""
+    photo_or_404(photo_id)
+    return {"alt": export.alt_text(photo_id), "caption": export.caption(photo_id)}
 
 
 # ---------------------------------------------------------------- phone access

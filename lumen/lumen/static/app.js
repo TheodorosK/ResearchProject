@@ -142,6 +142,8 @@ function renderTray() {
   add("Tag", I.tag, () => openTagger([...state.selection.values()]));
   add("Describe", "✨", () => describePhotos({ photo_ids: ids() }, `${ids().length} selected`));
   add("More like these", I.similar, () => go(`#/like?ids=${ids().slice(0, 60).join(",")}`));
+  add("Export", I.download, () => openExport(ids(), `${ids().length} photos`));
+  add("Sequence", "📖", () => go(`#/zine?ids=${ids().slice(0, 60).join(",")}&title=${encodeURIComponent("Series")}`));
 }
 
 // ------------------------------------------------------------------ favourites, ratings, tags
@@ -946,7 +948,7 @@ async function renderZine(view, params) {
   let arc = params.get("arc") || "smooth_flow";
   view.append(h(`<div class="page-head fade-in"><div><h1>Sequence</h1><p>${esc(title)}</p></div>
     <div class="row-actions"><span class="seg">${[["smooth_flow", "Smooth flow"], ["rising", "Rising"], ["calm_resolution", "Calm resolution"]].map(([k, l]) => `<button type="button" data-arc="${k}">${l}</button>`).join("")}</span>
-    <button class="btn small" data-a="save">Save in this order</button><button class="btn small" data-a="export">Export numbering</button></div></div>`));
+    <button class="btn small" data-a="save">Save in this order</button><button class="btn small" data-a="pdf">Zine PDF</button><button class="btn small" data-a="zip">Numbered zip</button><button class="btn small" data-a="export">Export numbering</button></div></div>`));
   if (ids.length < 2) { view.append(emptyState("📖", "Pick at least two photos", "Select photos and choose Sequence, or start from a hidden photo essay.")); return; }
   const strip = h('<div class="zine-strip"></div>');
   view.append(strip);
@@ -980,6 +982,8 @@ async function renderZine(view, params) {
     const c = await api("/api/collections", { method: "POST", body: { name: title.replace(/ \(\d+ photos\)$/, "").slice(0, 110) + " · sequence", emoji: "📖", photo_ids: items.map((i) => i.id) } }).catch(fail);
     if (c) toast(`Saved as <strong>${esc(c.name)}</strong>`, { action: "Open", onAction: () => go(`#/collection/${c.id}`) });
   };
+  $("[data-a=pdf]", view).onclick = () => downloadPost("/api/export/zine", { photo_ids: items.map((i) => i.id), title, captions: true }, `${title}.pdf`);
+  $("[data-a=zip]", view).onclick = () => openExport(items.map((i) => i.id), title, { numbered: true });
   $("[data-a=export]", view).onclick = () => {
     const text = items.map((it, k) => `${String(k + 1).padStart(2, "0")}\t${it.name}`).join("\n") + "\n";
     const a = h(`<a download="${esc(title.replace(/[^\w -]+/g, "").trim() || "sequence")}.txt"></a>`);
@@ -1081,8 +1085,7 @@ async function renderCollection(view, id) {
       mode: "pick", title: `Copy “${c.name}” to a folder`, subfolder: c.name,
       onPick: (dest, subfolder) => copyCollection(c, dest, subfolder),
     }));
-    const a = h(`<a class="btn small" href="/api/collections/${c.id}/export" download>${I.download} Zip</a>`);
-    actions.append(a);
+    btn("Export", I.download, () => openExport(c.items.map((p) => p.id), c.name));
   }
   if (c.kind === "smart") {
     btn("Keep as is", I.star, async () => {
@@ -1154,6 +1157,55 @@ async function addPhotosTo(col, ids) {
 }
 
 // ------------------------------------------------------------------ modals
+// ------------------------------------------------------------------ export: privacy, size, captions, PDFs
+async function downloadPost(path, body, filename) {
+  const t = toast("Preparing the download…");
+  try {
+    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Export failed (${res.status})`);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = filename.replace(/[\\/:*?"<>|]+/g, "").trim() || "export";
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch (e) { fail(e); } finally { t?.close?.(); }
+}
+
+function openExport(ids, title, { numbered = false } = {}) {
+  if (!ids.length) return toast("Nothing to export");
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem("lumen.export") || "{}"); } catch { /* private window */ }
+  const privacy = saved.privacy || "no_location", size = saved.size || "", caps = !!saved.captions;
+  const m = openModal(`
+    <div class="modal-head"><div><h2>Export ${plural(ids.length, "photo")}</h2><p>Copies are made; your originals are never changed.</p></div>
+      <button class="icon-btn" data-close aria-label="Close">${I.close}</button></div>
+    <form class="modal-body export-form" id="expf">
+      <fieldset><legend>Privacy</legend>
+        <label><input type="radio" name="privacy" value="keep" ${privacy === "keep" ? "checked" : ""}> Keep everything <span class="muted">— exact copies of the originals</span></label>
+        <label><input type="radio" name="privacy" value="no_location" ${privacy === "no_location" ? "checked" : ""}> Remove location <span class="muted">— GPS taken out, camera and date kept</span></label>
+        <label><input type="radio" name="privacy" value="none" ${privacy === "none" ? "checked" : ""}> Remove all metadata <span class="muted">— no location, camera, date or keywords</span></label>
+      </fieldset>
+      <fieldset><legend>Size</legend>
+        <select class="input" name="size">${[["", "Original size"], ["4096", "Large — 4096 px"], ["2048", "Medium — 2048 px (web, email)"], ["1080", "Small — 1080 px (social)"]].map(([v, l]) => `<option value="${v}" ${v === size ? "selected" : ""}>${l}</option>`).join("")}</select>
+      </fieldset>
+      <label><input type="checkbox" name="captions" ${caps ? "checked" : ""}> Add alt text and captions <span class="muted">(captions.csv, written from what Lumen sees${privacy === "keep" ? "" : "; places left out when location is removed"})</span></label>
+    </form>
+    <div class="modal-foot"><button class="btn ghost" data-a="sheet">Contact sheet PDF</button><button class="btn ghost" data-close>Cancel</button><button class="btn primary" form="expf">Download zip</button></div>`);
+  const read = () => {
+    const f = new FormData($("#expf", m.el));
+    const o = { privacy: f.get("privacy"), size: f.get("size") || "", captions: f.get("captions") === "on" };
+    try { localStorage.setItem("lumen.export", JSON.stringify(o)); } catch { /* private window */ }
+    return o;
+  };
+  $("#expf", m.el).onsubmit = (e) => {
+    e.preventDefault();
+    const o = read();
+    m.close();
+    downloadPost("/api/export", { photo_ids: ids, title, privacy: o.privacy, max_edge: o.size ? Number(o.size) : null, captions: o.captions, numbered }, `${title}.zip`);
+  };
+  $("[data-a=sheet]", m.el).onclick = () => { read(); m.close(); downloadPost("/api/export/contact-sheet", { photo_ids: ids, title }, `${title} - contact sheet.pdf`); };
+}
+
 function openModal(html, { wide = false } = {}) {
   const root = $("#modal-root");
   const back = h(`<div class="modal-backdrop"><div class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true">${html}</div></div>`);
@@ -1486,6 +1538,7 @@ async function drawLightbox() {
     ${d.style?.length ? `<div><h4>Style</h4><div class="spectrum">${d.style.map((x) => `<span style="flex:${x.percent}" title="${esc(x.name)} ${x.percent}%"></span>`).join("")}</div><p class="muted spectrum-legend">${d.style.map((x) => `${esc(x.name)} ${x.percent}%`).join(" · ")}</p>${d.lineage?.length ? `<div class="chips">${d.lineage.map((x) => `<span class="chip small" title="Visual tradition">◐ ${esc(x.name)}</span>`).join("")}</div>` : ""}</div>` : ""}
     ${d.lumen_tags?.length ? `<div><h4>Lumen sees <span class="muted" style="font-weight:400">(automatic, kept apart from your tags)</span></h4><div class="chips">${d.lumen_tags.map((t) => `<span class="chip small lumen-tag">${esc(t)}</span>`).join("")}</div></div>` : ""}
     ${d.deep ? `<div><h4>✨ A closer description</h4><p class="lb-caption">${esc(d.deep.text)}</p></div>` : ""}
+    ${d.alt ? `<div><h4>Alt text <button class="link" data-copy-alt title="Copy for a post or a website">Copy</button></h4><p class="lb-caption muted">${esc(d.alt)}</p></div>` : ""}
     ${d.seen && (d.seen.caption || d.seen.tags.length) ? `<div><h4>What Lumen sees</h4>${d.seen.caption ? `<p class="lb-caption">${esc(d.seen.caption)}</p>` : ""}<div class="chips">${d.seen.tags.map((t) => `<a class="chip" href="#/search?q=${encodeURIComponent(t)}">${esc(t)}</a>`).join("")}</div></div>` : ""}
     ${d.text ? `<div><h4>Text in this photo <button class="link" data-a="copytext">Copy</button></h4><pre class="lb-text">${esc(d.text)}</pre></div>` : ""}
     ${d.people.length ? `<div><h4>People${d.people.some((p) => p.kind === "pet") ? " & pets" : ""}</h4><div class="lb-people">${d.people.map((p) => `<a class="lb-person" href="${p.id ? `#/person/${p.id}` : "#/people"}"><span class="lb-face"><img src="${faceUrl(p.face_id)}" alt="">${p.expression_emoji ? `<i title="${esc(p.expression === "happiness" ? "smiling" : p.expression)}">${p.expression_emoji}</i>` : ""}</span><span>${p.kind === "pet" ? (p.species === "dog" ? "🐶 " : "🐱 ") : ""}${p.id ? esc(p.name || "Add a name") : "Not grouped yet"}${faceCheckLine(p)}</span></a>`).join("")}</div></div>` : ""}
@@ -2478,3 +2531,10 @@ document.addEventListener("toggle", (e) => {
   const it = lb.items[lb.idx];
   if (it) loadCritique(det, it);
 }, true);
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-copy-alt]");
+  if (!b) return;
+  const text = b.closest("div").querySelector(".lb-caption")?.textContent || "";
+  navigator.clipboard?.writeText(text).then(() => toast("Alt text copied"), () => toast("Couldn't copy"));
+});
