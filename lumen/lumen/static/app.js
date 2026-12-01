@@ -1218,9 +1218,12 @@ function faceCheckLine(p) {
 
 // Bars for a result's component scores (z against your library: 0 typical, 2+ stands out).
 function partBars(parts) {
-  const names = { subject: "Subject", feeling: "Feeling", still: "Stillness", dynamic: "Movement" };
-  const label = (k) => names[k] || k.split(":")[1].replace(/_/g, " ");
-  return `<div class="part-bars">${Object.entries(parts).map(([k, v]) => {
+  const names = { subject: "Subject", feeling: "Feeling", still: "Stillness", dynamic: "Dynamic" };
+  const fams = { motion: "Movement", framing: "Framing", mood: "Atmosphere", comp: "Composition", style: "Style" };
+  const label = (k) => names[k] || `${fams[k.split(":")[0]] || ""}: ${k.split(":")[1].replace(/_/g, " ")}`;
+  // motion:still / motion:dynamic repeat the general stillness / dynamic bars
+  const shown = Object.entries(parts).filter(([k]) => !(k === "motion:still" && "still" in parts) && !(k === "motion:dynamic" && "dynamic" in parts));
+  return `<div class="part-bars">${shown.map(([k, v]) => {
     const w = Math.max(0, Math.min(100, (v + 1) / 4 * 100));
     return `<div class="part"><span>${esc(label(k))}</span><i><b style="width:${w}%" class="${v >= 2 ? "hi" : v >= 1 ? "mid" : ""}"></b></i><span class="muted">${v >= 2 ? "strong" : v >= 1 ? "some" : "weak"}</span></div>`;
   }).join("")}</div>`;

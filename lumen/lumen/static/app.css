@@ -677,7 +677,7 @@ textarea.input { height: auto; min-height: 72px; padding: 10px 14px; resize: ver
 .tune { display: inline-flex; align-items: center; gap: 6px; }
 .tune input { width: 110px; accent-color: var(--accent); }
 .part-bars { display: grid; gap: 4px; }
-.part { display: grid; grid-template-columns: 90px 1fr 50px; gap: 8px; align-items: center; font-size: 12px; }
+.part { display: grid; grid-template-columns: 140px 1fr 50px; gap: 8px; align-items: center; font-size: 12px; }
 .part i { height: 6px; border-radius: 3px; background: rgba(127,127,127,.2); overflow: hidden; display: block; }
 .part b { display: block; height: 100%; background: #8a8f98; } .part b.mid { background: #6c8cff; } .part b.hi { background: #22a06b; }
 .spectrum { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; }
