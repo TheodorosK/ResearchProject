@@ -526,7 +526,7 @@ async function renderSearch(view, params) {
   const title = params.get("title");
   $("#top-search-input").value = title ? "" : q;
   const filters = new URLSearchParams();
-  for (const k of ["year_from", "year_to", "folder_id", "sort", "like", "dislike", "colors", "deep", "copies", ...GEAR_KEYS]) if (params.get(k)) filters.set(k, params.get(k));
+  for (const k of ["year_from", "year_to", "folder_id", "sort", "like", "dislike", "colors", "deep", "copies", "feel", ...GEAR_KEYS]) if (params.get(k)) filters.set(k, params.get(k));
   const head = h(`<div class="search-head fade-in">
       <div class="search-top"><h1 class="search-title">${title ? `${esc(title)}` : q ? `<q>${esc(q)}</q>` : "By colour"}</h1><div class="row-actions"></div></div>
       <div class="filters"></div>
@@ -567,7 +567,15 @@ async function renderSearch(view, params) {
   const colBtn = h(`<button class="chip">${I.palette} ${chosen.length ? chosen.map((c) => `<i class="swatch" style="background:#${c}"></i>`).join("") : "Colour"}</button>`);
   colBtn.onclick = () => openColourPicker(chosen, (list) => setParam("colors", list.join(",")));
   f.append(colBtn);
-  if (res.parsed.feelings?.length) f.append(h(`<span class="chip" title="Lumen also looks for what this feeling tends to look like in a photo">🎭 ${res.parsed.feelings.map(esc).join(", ")}</span>`));
+  if (res.parsed.feelings?.length) {
+    // Where the feeling should be: the mood of the whole photo, the people in it, or either.
+    const scope = res.parsed.feel || "both";
+    const seg = h(`<span class="seg" role="group" aria-label="Find the feeling in"><span class="seg-label">🎭 ${res.parsed.feelings.map(esc).join(", ")} in</span>
+      ${[["photo", "the photo", "The mood of the whole picture: light, colour, place, atmosphere"], ["people", "people", "Only photos with people, whose faces show it"], ["both", "both", "Either"]]
+        .map(([k, label, tip]) => `<button type="button" data-feel="${k}" class="${k === scope ? "active" : ""}" title="${tip}">${label}</button>`).join("")}</span>`);
+    $$("button", seg).forEach((b) => (b.onclick = () => setParam("feel", b.dataset.feel === "both" ? "" : b.dataset.feel)));
+    f.append(seg);
+  }
   if (res.parsed.phrases?.length) f.append(h(`<span class="chip" title="Only photos with this text written in them">🔤 ${res.parsed.phrases.map((p) => `“${esc(p)}”`).join(" ")}</span>`));
   if (res.parsed.places?.length) f.append(h(`<span class="chip" title="Only photos taken here">${I.pin} ${res.parsed.places.map(esc).join(", ")}</span>`));
   if (res.parsed.when) f.append(h(`<span class="chip" title="Only photos from then">📅 ${esc(res.parsed.when)}</span>`));

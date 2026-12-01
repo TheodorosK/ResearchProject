@@ -71,6 +71,9 @@ takes the conversation out of the request and also looks for what that feeling t
 in a photograph (for melancholy: a lone figure on an empty street on a grey day, muted colours,
 a pensive portrait), keeping the rest of what you asked for. Twelve feelings are covered: melancholy,
 sadness, joy, awe, calm, excitement, fear, anger, disgust, love, nostalgia and hope.
+A **Feeling in: the photo · people · both** switch on the results chooses where the feeling must be:
+the mood of the whole picture (no people needed), the faces of the people in it (only photos with
+people, ranked by the expression Lumen reads on each face), or either.
 Measured on EmoSet (photos labelled with the emotion they evoke, a held-out set of 1,266 photos,
 32 searches): the share of right photos among the top 25 rose from 38% to 56%. Awe improved most
 (42% → 97%); anger did not improve (41% → 40%).

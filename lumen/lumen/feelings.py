@@ -107,6 +107,36 @@ FEELINGS = {
          "a person looking toward a bright horizon"]),
 }
 
+# What each feeling looks like on a face: the facial-expression label Lumen reads from every face
+# (see faces.EXPRESSIONS), and how to describe a person showing it. None: no face shows it reliably.
+FACES = {
+    "melancholy": ("sadness", "a pensive, melancholic person lost in thought"),
+    "sadness": ("sadness", "a sad person, crying or close to tears"),
+    "joy": ("happiness", "a person laughing with joy"),
+    "awe": ("surprise", "a person looking up in awe and wonder"),
+    "calm": ("neutral", "a calm, relaxed person with a peaceful face"),
+    "excitement": ("happiness", "an excited person cheering"),
+    "fear": ("fear", "a frightened, scared person"),
+    "anger": ("anger", "an angry person shouting"),
+    "disgust": ("disgust", "a person with a disgusted face"),
+    "love": ("happiness", "two people looking at each other tenderly"),
+    "nostalgia": (None, "a person lost in memories, looking at old photographs"),
+    "hope": ("happiness", "a hopeful person looking toward the light"),
+}
+
+# Where a feeling should be found: in the whole photo, in the people in it, or either.
+SCOPES = ("photo", "people", "both")
+
+
+def face_prompts(text: str):
+    """(rest of the query, [descriptions of people showing the feelings it names], [expression labels])."""
+    hits = found(text)
+    if not hits:
+        return text, [], []
+    rest, _ = visual(text)
+    return rest, [FACES[f][1] for f, _ in hits], [FACES[f][0] for f, _ in hits if FACES[f][0]]
+
+
 # Conversation around a request: taken out before searching.
 _LEAD = re.compile(
     r"^\s*(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:i\s*(?:'d| would)?\s*(?:want|like|wish|need)\s+to\s+"

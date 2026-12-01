@@ -664,14 +664,17 @@ def do_search(
     sort: str = "relevance", like: str | None = None, dislike: str | None = None, colors: str | None = None,
     remember: bool = False, deep: bool = False, copies: bool | None = None,
     camera: str | None = None, lens: str | None = None, date_from: str | None = None, date_to: str | None = None,
+    feel: str = "both",
 ):
     require_model()
+    if feel not in ("photo", "people", "both"):
+        raise HTTPException(400, "feel must be photo, people or both")
     if remember and q.strip():
         history.record(q)
     like_ids, dislike_ids = _ids_param(like), _ids_param(dislike)
     hits = search.text_search(q, limit, sort=sort, filters=filters_from(folder_id, year_from, year_to, collection_id,
                                                                     camera, lens, date_from, date_to),
-                              like=like_ids, dislike=dislike_ids, colors=_hex_param(colors))
+                              like=like_ids, dislike=dislike_ids, colors=_hex_param(colors), feel=feel)
     hidden = 0
     if not (copies if copies is not None else not config.COLLAPSE_COPIES):
         # The same picture saved several times would otherwise fill the top of the results.
@@ -686,7 +689,7 @@ def do_search(
                                    "phrases": u["phrases"], "colors": _hex_param(colors),
                                    "places": [p["label"] for p in u["places"]], "when": u["when"].label or None,
                                    "expression": expression, "tone": {-1: "dark", 1: "bright"}.get(u["tone"]),
-                                   "feelings": u["feelings"],
+                                   "feelings": u["feelings"], "feel": feel,
                                    "like": like_ids, "dislike": dislike_ids},
             "items": _with_copy_names(hydrate(hits)), "indexed": len(index), "deep": looked,
             "hidden_copies": hidden}

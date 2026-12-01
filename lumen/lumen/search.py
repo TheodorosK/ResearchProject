@@ -333,8 +333,11 @@ def _rank(scores, ids, limit, min_z, mask=None, exclude=(), min_count=0, bonus=N
 
 
 def text_search(raw: str, limit=300, filters=None, min_z=TIER_MAYBE, min_count=MIN_RESULTS, sort="relevance",
-                like=(), dislike=(), colors=()):
-    hits = _text_search(raw, limit, filters, min_z, min_count, like=like, dislike=dislike, colors=colors)
+                like=(), dislike=(), colors=(), feel="both"):
+    """feel: where a feeling the search names should be found: "photo" (the mood of the whole picture),
+    "people" (on the faces of the people in it, photos with people only) or "both"."""
+    hits = _text_search(raw, limit, filters, min_z, min_count, like=like, dislike=dislike, colors=colors,
+                        feel=feel if feel in feelings.SCOPES else "both")
     if sort == "quality":
         s = quality.scores()
         order = {"best": 0, "good": 1, "maybe": 2}
@@ -342,7 +345,11 @@ def text_search(raw: str, limit=300, filters=None, min_z=TIER_MAYBE, min_count=M
     return hits
 
 
-def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), colors=()):
+def _person_photo_ids():
+    return {r["photo_id"] for r in db.q("SELECT DISTINCT photo_id FROM faces WHERE kind='person'")}
+
+
+def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), colors=(), feel="both"):
     ids, mat = index.snapshot()
     if not len(ids):
         return []
@@ -383,7 +390,18 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
         sel = sel[np.argsort(-np.nan_to_num(taken[sel], nan=0))][:limit]
         return [{"id": int(ids[i]), "score": 1.0, "z": 9.0, "tier": "best"} for i in sel]
 
-    qv = query_vector(positive) if positive else np.zeros(mat.shape[1], dtype=np.float32)
+    felt = bool(u["feelings"])
+    face_labels = []
+    if felt and feel == "people":
+        # The feeling on people's faces: only photos with people, described as people showing it.
+        narrow(_person_photo_ids())
+        rest, prompts, face_labels = feelings.face_prompts(positive)
+        base = embedder.embed_query(positive)
+        pv = embedder.embed_phrases([f"{rest}, {p}" if rest else p for p in prompts])
+        qv = (1 - FEELING_MIX) * base + FEELING_MIX * pv
+        qv = qv / (np.linalg.norm(qv) or 1.0)
+    else:
+        qv = query_vector(positive) if positive else np.zeros(mat.shape[1], dtype=np.float32)
     if like or dislike:
         qv = refine(qv, like, dislike, ids, mat)
     if colors and not positive and not like:
@@ -413,12 +431,17 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
                 bonus = bonus + DEEP_WEIGHT * dz
     if u["tone"]:
         bonus = bonus + _tone_bonus(ids, u["tone"])
-    if u["expression"]:
-        p = _expression_scores(ids, u["expression"], [x["id"] for x in people], u["everyone"])
+    labels = [u["expression"]] if u["expression"] else []
+    if felt and feel == "people":
+        labels = list(dict.fromkeys(labels + face_labels))
+    elif felt and feel == "photo":
+        labels = []                      # the mood of the picture: faces don't decide it
+    for label in labels:
+        p = _expression_scores(ids, label, [x["id"] for x in people], u["everyone"])
         # Faces that show the expression rise; photos without readable faces sink a little, unless the
-        # search is about a feeling ("I am sad"): a sad scene needs no sad face.
-        no_face = 0.0 if u["feelings"] and not people else -0.5
-        bonus = bonus + np.where(np.isnan(p), no_face, EXPRESSION_WEIGHT * (np.nan_to_num(p) - 0.3))
+        # search is about a feeling in the whole photo ("I am sad"): a sad scene needs no sad face.
+        no_face = 0.0 if felt and feel == "both" and not people else -0.5
+        bonus = bonus + np.where(np.isnan(p), no_face, EXPRESSION_WEIGHT * (np.nan_to_num(p) - 0.3)) / len(labels)
     if negatives:
         # Push down photos that look like what the user excluded.
         neg = np.stack([embedder.embed_query(n) for n in negatives])

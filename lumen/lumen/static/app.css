@@ -616,3 +616,8 @@ textarea.input { height: auto; min-height: 72px; padding: 10px 14px; resize: ver
 
 .date-range { display: inline-flex; align-items: center; gap: 6px; }
 .date-range input { height: 36px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--text); padding: 0 12px; font: inherit; font-size: 14px; }
+
+.seg { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: 14px; }
+.seg-label { padding: 0 8px 0 10px; color: var(--muted); }
+.seg button { border: 0; background: none; color: var(--text); padding: 5px 12px; border-radius: 999px; cursor: pointer; font: inherit; }
+.seg button.active { background: var(--accent); color: var(--accent-ink); }
