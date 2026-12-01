@@ -15,8 +15,10 @@ def record(q: str) -> None:
     q = _clean(q)
     if not q:
         return
-    now = time.time()
     with db.tx() as c:
+        # Windows' clock only moves every ~16 ms: never let a newer search share a timestamp.
+        latest = c.execute("SELECT MAX(last_used) FROM search_history").fetchone()[0] or 0.0
+        now = max(time.time(), latest + 1e-6)
         c.execute(
             "INSERT INTO search_history(query, last_used, uses) VALUES(?,?,1) "
             "ON CONFLICT(query) DO UPDATE SET last_used=excluded.last_used, uses=uses+1", (q, now))
