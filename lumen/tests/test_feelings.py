@@ -52,3 +52,37 @@ def test_feeling_searches_mix_in_what_the_feeling_looks_like():
     assert np.allclose(search.query_vector("a dog"), embedder.embed_query("a dog"))       # no feeling: unchanged
     assert search.understand("I want to find photos that feel eerie")["feelings"] == ["fear"]
     assert plain.shape == felt.shape
+
+
+def test_prototypes_are_mean_centred_and_unit_length():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("bp", Path(__file__).parent.parent / "tools" / "build_emotion_prototypes.py")
+    bp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bp)
+    rng = np.random.default_rng(0)
+    centres = rng.normal(size=(8, 16))
+    X = np.concatenate([c + 0.1 * rng.normal(size=(30, 16)) for c in centres])
+    labels = np.repeat(np.arange(8), 30)
+    protos = bp.prototypes(X, labels)
+    Xn = X / np.linalg.norm(X, axis=1, keepdims=True)
+    for k, name in enumerate(bp.EMOTIONS):
+        want = Xn[labels == k].mean(0) - Xn.mean(0)
+        assert np.allclose(protos[name], want / np.linalg.norm(want), atol=2e-3)       # float16
+        # the prototype ranks its own emotion's photos highest
+        s = Xn @ protos[name].astype(np.float32)
+        assert s[labels == k].mean() > s[labels != k].mean()
+
+
+def test_shipped_prototypes_cover_the_feelings_they_name():
+    data = np.load(feelings._PROTO_FILE)
+    models = {k.split(":")[0] for k in data.files}
+    assert "siglip2" in models
+    for model in models:
+        for emotion in set(feelings.PROTOTYPES.values()):
+            v = data[f"{model}:{emotion}"].astype(np.float32)
+            assert abs(np.linalg.norm(v) - 1) < 1e-2
+    assert feelings.prototype("melancholy", "siglip2") is not None
+    assert feelings.prototype("a dog", "siglip2") is None                 # no feeling, no prototype
+    assert feelings.prototype("hopeful", "siglip2") is None               # EmoSet has no 'hope'
+    assert feelings.prototype("melancholy", "no-such-model") is None

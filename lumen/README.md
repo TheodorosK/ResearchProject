@@ -77,6 +77,13 @@ people, ranked by the expression Lumen reads on each face), or either.
 Measured on EmoSet (photos labelled with the emotion they evoke, a held-out set of 1,266 photos,
 32 searches): the share of right photos among the top 25 rose from 38% to 56%. Awe improved most
 (42% → 97%); anger did not improve (41% → 40%).
+For the whole-photo mood Lumen also uses **emotion prototypes**: what photos labelled with an
+emotion have in common, learned from EmoSet photos (`tools/build_emotion_prototypes.py`,
+`lumen/data/emotion_prototypes.npz`) and mixed in equally. Checked on a different collection,
+Emotion6 (594 photos, 20 searches, photos the prototypes never saw): right photos among the top 25
+were 49% before feeling search, 60% with the descriptions, and 72% with the prototypes too.
+EmoSet's licence is for non-commercial research as far as we know: check it before distributing
+Lumen. Prototypes exist per image model; a model without them uses the descriptions alone.
 
 You can combine all of these: "Maria and Nikos at the beach in Crete summer 2019 -boats". You can
 also search **by picture** (📷 next to the search box, or drop any image onto Lumen) and **by

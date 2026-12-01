@@ -289,6 +289,7 @@ def _filtered(ids, filters):
 
 
 FEELING_MIX = 0.6   # share of the query given to what a named feeling looks like (measured on EmoSet, README)
+PROTOTYPE_MIX = 0.5  # share of the ranking given to the learned emotion prototype (measured on Emotion6, README)
 
 
 def query_vector(text: str):
@@ -409,6 +410,11 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
         scores, moments = colour.scores(ids, colors), {}
     else:
         scores, moments = _video_moments(qv, ids, mat @ qv)
+        if felt and feel != "people":
+            # What photos that evoke this feeling have in common, learned from labelled photos.
+            proto = feelings.prototype(positive, embedder.get().key)
+            if proto is not None and len(proto) == mat.shape[1]:
+                scores = (1 - PROTOTYPE_MIX) * robust_z(scores) + PROTOTYPE_MIX * robust_z(mat @ proto)
     # Among similar matches, prefer the better-looking photo.
     bonus = quality.bonus(ids)
     if date_bonus is not None:

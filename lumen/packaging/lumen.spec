@@ -5,7 +5,7 @@ import sys
 
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
-datas = [("../lumen/static", "lumen/static")]
+datas = [("../lumen/static", "lumen/static"), ("../lumen/data", "lumen/data")]
 binaries = []
 hiddenimports = collect_submodules("uvicorn") + collect_submodules("lumen") + ["pystray"]
 for pkg in ("fastembed", "rapidocr", "reverse_geocoder", "pillow_heif", "av", "onnxruntime", "segno", "rawpy", "exifread"):

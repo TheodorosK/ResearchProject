@@ -124,6 +124,32 @@ FACES = {
     "hope": ("happiness", "a hopeful person looking toward the light"),
 }
 
+# Which learned emotion prototype (tools/build_emotion_prototypes.py, from EmoSet photos) a feeling
+# draws on. Feelings EmoSet doesn't cover (love, nostalgia, hope) use their descriptions only.
+PROTOTYPES = {"melancholy": "sadness", "sadness": "sadness", "joy": "amusement", "awe": "awe", "calm": "contentment",
+              "excitement": "excitement", "fear": "fear", "anger": "anger", "disgust": "disgust"}
+_PROTO_FILE = __import__("pathlib").Path(__file__).parent / "data" / "emotion_prototypes.npz"
+_protos = {}
+
+
+def prototype(text: str, model_key: str):
+    """The mean of the learned prototypes for the feelings a query names, for this image model, or
+    None (no feeling, or no prototypes for this model)."""
+    import numpy as np
+
+    if "data" not in _protos:
+        try:
+            _protos["data"] = {k: v.astype(np.float32) for k, v in np.load(_PROTO_FILE).items()}
+        except (OSError, ValueError):
+            _protos["data"] = {}
+    vs = [_protos["data"].get(f"{model_key}:{PROTOTYPES[f]}") for f, _ in found(text) if f in PROTOTYPES]
+    vs = [v for v in vs if v is not None]
+    if not vs:
+        return None
+    v = np.mean(vs, axis=0)
+    return v / (np.linalg.norm(v) or 1.0)
+
+
 # Where a feeling should be found: in the whole photo, in the people in it, or either.
 SCOPES = ("photo", "people", "both")
 
