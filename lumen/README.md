@@ -71,6 +71,12 @@ takes the conversation out of the request and also looks for what that feeling t
 in a photograph (for melancholy: a lone figure on an empty street on a grey day, muted colours,
 a pensive portrait), keeping the rest of what you asked for. Twelve feelings are covered: melancholy,
 sadness, joy, awe, calm, excitement, fear, anger, disgust, love, nostalgia and hope.
+When a search names a subject *and* a feeling (*street photography* + *melancholy*), each part is
+also scored on its own, and a photo is **Spot on** only when both match: a melancholic beach
+with no street, or a cheerful street scene, stays *Strong* or *Possible*. Each result says why it
+matched (*Looks like street photography · Strongly melancholic · Sad faces · In Crete*), on the
+tile's tooltip and in the viewer.
+
 A **Feeling in: the photo · people · both** switch on the results chooses where the feeling must be:
 the mood of the whole picture (no people needed), the faces of the people in it (only photos with
 people, ranked by the expression Lumen reads on each face), or either.

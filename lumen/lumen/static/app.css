@@ -621,3 +621,7 @@ textarea.input { height: auto; min-height: 72px; padding: 10px 14px; resize: ver
 .seg-label { padding: 0 8px 0 10px; color: var(--muted); }
 .seg button { border: 0; background: none; color: var(--text); padding: 5px 12px; border-radius: 999px; cursor: pointer; font: inherit; }
 .seg button.active { background: var(--accent); color: var(--accent-ink); }
+
+.reasons { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.chip.small { padding: 2px 8px; font-size: 12px; cursor: default; }
+.chip.small:hover { transform: none; }

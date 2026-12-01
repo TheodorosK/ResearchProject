@@ -290,6 +290,24 @@ def _filtered(ids, filters):
 
 FEELING_MIX = 0.6   # share of the query given to what a named feeling looks like (measured on EmoSet, README)
 PROTOTYPE_MIX = 0.5  # share of the ranking given to the learned emotion prototype (measured on Emotion6, README)
+# A search that names a subject and a feeling ("street photography" + melancholy): a result is
+# "Spot on" only if each part matches on its own (z-scores against the library), not just the blend.
+PART_SPOT_ON = 1.5    # both parts at least this for "Spot on"
+PART_STRONG = 0.5     # both parts at least this for "Strong"; otherwise at most "Possible"
+REASON_STRONG, REASON_SOME = 2.5, 1.0   # how a part's z-score is described in a result's reasons
+
+
+def feeling_scores(text: str, mat):
+    """How strongly each photo shows the feelings a query names, as a whole picture: robust z of the
+    feeling's descriptions, mixed with its learned prototype when there is one. None if no feeling."""
+    rest, prompts = feelings.visual(text)
+    if not prompts:
+        return None
+    z = robust_z(mat @ embedder.embed_phrases(prompts))
+    proto = feelings.prototype(text, embedder.get().key)
+    if proto is not None and len(proto) == mat.shape[1]:
+        z = (1 - PROTOTYPE_MIX) * z + PROTOTYPE_MIX * robust_z(mat @ proto)
+    return z
 
 
 def query_vector(text: str):
@@ -442,8 +460,9 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
         labels = list(dict.fromkeys(labels + face_labels))
     elif felt and feel == "photo":
         labels = []                      # the mood of the picture: faces don't decide it
+    face_p = {}
     for label in labels:
-        p = _expression_scores(ids, label, [x["id"] for x in people], u["everyone"])
+        p = face_p[label] = _expression_scores(ids, label, [x["id"] for x in people], u["everyone"])
         # Faces that show the expression rise; photos without readable faces sink a little, unless the
         # search is about a feeling in the whole photo ("I am sad"): a sad scene needs no sad face.
         no_face = 0.0 if felt and feel == "both" and not people else -0.5
@@ -457,7 +476,53 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
     for h in hits:
         if h["id"] in moments:
             h["t"] = moments[h["id"]]
+    _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits if positive else {})
     return hits
+
+
+def _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits):
+    """Give each result its reasons ("Looks like street photography", "Strongly melancholic", "In Crete"),
+    and keep "Spot on" for results where the subject and the feeling both match on their own."""
+    if not hits:
+        return
+    pos = {int(i): k for k, i in enumerate(ids)}
+    subject = feeling = None
+    rest = ""
+    if felt:
+        rest, _ = feelings.visual(positive)
+        if feel != "people":
+            feeling = feeling_scores(positive, mat)
+        if rest:
+            subject = robust_z(mat @ embedder.embed_query(rest))
+    felt_words = " and ".join(feelings.ADJECTIVES[f] for f in u["feelings"])
+    fixed = ([f"With {p['name']}" for p in u["people"]] + [f"In {pl['label']}" for pl in u["places"]]
+             + ([u["when"].label] if u["when"] and u["when"].label else []))
+    for h in hits:
+        k = pos.get(h["id"])
+        reasons = list(fixed)
+        zs = float(subject[k]) if subject is not None and k is not None else None
+        zf = float(feeling[k]) if feeling is not None and k is not None else None
+        if zs is not None and zs >= REASON_SOME:
+            reasons.append(f"Looks like {rest}")
+        if zf is not None and zf >= REASON_SOME:
+            reasons.append(f"{'Strongly' if zf >= REASON_STRONG else 'Somewhat'} {felt_words}")
+        for label, p in face_p.items():
+            if k is not None and not np.isnan(p[k]) and p[k] >= 0.4:
+                reasons.append(feelings.FACE_WORDS.get(label, label))
+        if text_hits.get(h["id"]):
+            reasons.append("Has those words written in it")
+        if zs is not None and zf is not None:
+            weakest = min(zs, zf)
+            if h["tier"] == "best" and weakest < PART_SPOT_ON:
+                h["tier"] = "good"
+            if h["tier"] == "good" and weakest < PART_STRONG:
+                h["tier"] = "maybe"
+            if zs < REASON_SOME <= zf:
+                reasons.append(f"Less like {rest}")
+            elif zf < REASON_SOME <= zs:
+                reasons.append(f"Not very {felt_words}")
+        if reasons:
+            h["reasons"] = reasons
 
 
 _frames_cache = {"key": None}

@@ -124,6 +124,13 @@ FACES = {
     "hope": ("happiness", "a hopeful person looking toward the light"),
 }
 
+# How a result's reason names the feeling: "Strongly melancholic".
+ADJECTIVES = {"melancholy": "melancholic", "sadness": "sad", "joy": "joyful", "awe": "awe-inspiring", "calm": "calm",
+              "excitement": "exciting", "fear": "eerie", "anger": "angry", "disgust": "disgusting", "love": "tender",
+              "nostalgia": "nostalgic", "hope": "hopeful"}
+FACE_WORDS = {"sadness": "Sad faces", "happiness": "Happy faces", "surprise": "Amazed faces", "neutral": "Calm faces",
+              "fear": "Frightened faces", "anger": "Angry faces", "disgust": "Disgusted faces", "contempt": "Scornful faces"}
+
 # Which learned emotion prototype (tools/build_emotion_prototypes.py, from EmoSet photos) a feeling
 # draws on. Feelings EmoSet doesn't cover (love, nostalgia, hope) use their descriptions only.
 PROTOTYPES = {"melancholy": "sadness", "sadness": "sadness", "joy": "amusement", "awe": "awe", "calm": "contentment",

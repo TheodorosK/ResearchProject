@@ -208,7 +208,7 @@ class JGrid {
   add(items) {
     const frag = document.createDocumentFragment();
     for (const it of items) {
-      const t = h(`<div class="tile${isSelected(it.id) ? " selected" : ""}" data-id="${it.id}">
+      const t = h(`<div class="tile${isSelected(it.id) ? " selected" : ""}" data-id="${it.id}"${it.reasons?.length ? ` title="${esc(it.reasons.join(" · "))}"` : ""}>
         <img loading="lazy" decoding="async" alt="${esc(it.name)}" src="${previewUrl(it.id)}">
         <button class="check" data-act="select" aria-label="Select">${I.check}</button>
         <div class="quick">${this.feedback ? `<button data-act="like" title="More like this" aria-label="More like this" class="${this.feedback.like.has(it.id) ? "on" : ""}">${I.up}</button><button data-act="dislike" title="Less like this" aria-label="Less like this" class="${this.feedback.dislike.has(it.id) ? "on" : ""}">${I.down}</button>` : ""}<button data-act="fav" title="Favourite" aria-label="Favourite" class="${it.fav ? "on" : ""}">${I.heart}</button><button data-act="similar" title="Find similar photos" aria-label="Find similar">${I.similar}</button></div>
@@ -1190,7 +1190,7 @@ async function drawLightbox() {
       ${d.kind === "video" ? `<dt>🎬</dt><dd>Video · ${fmtClock(d.duration)}${it.t != null ? ` · best moment at ${fmtClock(it.t)}` : ""}</dd>` : ""}
       ${d.size ? `<dt>💾</dt><dd>${d.size >= 1048576 ? (d.size / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(d.size / 1024)) + " KB"}</dd>` : ""}
       ${d.quality != null ? `<dt>⭐</dt><dd>${d.quality >= 90 ? "One of your best shots · " : d.quality >= 70 ? "Looks great · " : ""}<span class="muted">Quality ${d.quality}/100</span></dd>` : ""}
-      ${it.tier ? `<dt>🎯</dt><dd>${{ best: "Spot-on match", good: "Strong match", maybe: "Possible match" }[it.tier]}</dd>` : ""}
+      ${it.tier ? `<dt>🎯</dt><dd>${{ best: "Spot-on match", good: "Strong match", maybe: "Possible match" }[it.tier]}${it.reasons?.length ? `<div class="reasons">${it.reasons.map((r) => `<span class="chip small">${esc(r)}</span>`).join("")}</div>` : ""}</dd>` : ""}
     </dl>
     ${d.deep ? `<div><h4>✨ A closer description</h4><p class="lb-caption">${esc(d.deep.text)}</p></div>` : ""}
     ${d.seen && (d.seen.caption || d.seen.tags.length) ? `<div><h4>What Lumen sees</h4>${d.seen.caption ? `<p class="lb-caption">${esc(d.seen.caption)}</p>` : ""}<div class="chips">${d.seen.tags.map((t) => `<a class="chip" href="#/search?q=${encodeURIComponent(t)}">${esc(t)}</a>`).join("")}</div></div>` : ""}
