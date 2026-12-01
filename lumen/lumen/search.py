@@ -468,10 +468,10 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
                 scores = (1 - PROTOTYPE_MIX) * robust_z(scores) + PROTOTYPE_MIX * robust_z(mat @ proto)
         # A named genre (street, cinematic, fine art, landscape): what labelled photos of it share.
         sl = u.get("slots")
-        gp = genres.search_prototype(sl["style"], embedder.get().key) if sl and sl.get("style") else None
+        gp, m = genres.search_prototype(sl["style"], embedder.get().key) if sl and sl.get("style") else (None, 0.0)
         if gp is not None and len(gp) == mat.shape[1]:
-            own_subject = sl["subject"] and not intent.is_only_style(sl["subject"])
-            m = genres.SEARCH_MIX_WITH_SUBJECT if own_subject else genres.SEARCH_MIX
+            if sl["subject"] and not intent.is_only_style(sl["subject"]):
+                m *= genres.WITH_SUBJECT
             scores = (1 - m) * robust_z(scores) + m * robust_z(mat @ gp)
     # Among similar matches, prefer the better-looking photo.
     bonus = quality.bonus(ids)

@@ -127,7 +127,8 @@ def _state():
                         s = mat @ p
                         pm = np.median(s)
                         pz = (s - pm) / max(np.median(np.abs(s - pm)) * 1.4826, 1e-6)
-                        Z[:, j] = (1 - genres.SIGNAL_MIX) * Z[:, j] + genres.SIGNAL_MIX * pz
+                        m = genres.mix(lab)
+                        Z[:, j] = (1 - m) * Z[:, j] + m * pz
             else:
                 Z = np.zeros((0, len(keys)), np.float32)
             _cache.update(key=key, ids=ids, pos={int(i): k for k, i in enumerate(ids)}, keys=keys,

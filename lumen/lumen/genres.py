@@ -13,9 +13,15 @@ import numpy as np
 FILE = Path(__file__).resolve().parent / "data" / "style_prototypes.npz"
 # style label (signals.py) -> genre prototype
 OF_LABEL = {"street": "street", "cinematic": "cinematic", "fine_art_minimalist": "fine_art", "landscape": "landscape"}
-SIGNAL_MIX = 0.75     # share of a style label's score from the prototype (measured: tools/genre_eval.py)
-SEARCH_MIX = 0.75     # share of a pure genre search ("street photography") from the prototype
-SEARCH_MIX_WITH_SUBJECT = 0.35   # when the search also names a subject ("street photography of dogs")
+# Share of a genre's score that comes from its prototype, the rest from the text description.
+# Measured on held-out photographers (tools/genre_eval.py, SigLIP 2 base, 11.8k test photos):
+#   street     AP 0.11 -> 0.18, top-50 precision 14% -> 34% at 0.75
+#   cinematic  AP 0.02 -> 0.04, top-50 precision  4% ->  8% at 0.75
+#   fine art   AP 0.04 -> 0.13, top-50 precision 14% -> 28% at 0.5 (0.75 scores higher, but the
+#              prototype's top is mostly floral still lifes, so the text keeps half the say)
+#   landscape  AP 0.55 -> 0.57 (text already does well)
+MIX = {"street": 0.75, "cinematic": 0.75, "fine_art": 0.5, "landscape": 0.5}
+WITH_SUBJECT = 0.5    # scale the mix down when a search also names a subject ("street photography of dogs")
 
 _data = {}
 
@@ -31,11 +37,15 @@ def prototype(label: str, model_key: str):
     return _data["v"].get(f"{model_key}:{g}") if g else None
 
 
+def mix(label: str) -> float:
+    return MIX.get(OF_LABEL.get(label), 0.0)
+
+
 def search_prototype(style_labels, model_key: str):
-    """Mean prototype of the genres a search names, or None."""
-    vs = [prototype(lab, model_key) for lab in style_labels]
-    vs = [v for v in vs if v is not None]
-    if not vs:
-        return None
-    v = np.mean(vs, axis=0)
-    return v / (np.linalg.norm(v) or 1.0)
+    """(mean prototype of the genres a search names, its mix) or (None, 0)."""
+    found = [(prototype(lab, model_key), mix(lab)) for lab in style_labels]
+    found = [(v, m) for v, m in found if v is not None]
+    if not found:
+        return None, 0.0
+    v = np.mean([v for v, _ in found], axis=0)
+    return v / (np.linalg.norm(v) or 1.0), float(np.mean([m for _, m in found]))
