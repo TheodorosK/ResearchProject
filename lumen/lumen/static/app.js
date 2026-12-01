@@ -299,6 +299,8 @@ async function route() {
     if (name === "home") await renderHome(view);
     else if (name === "search") await renderSearch(view, params);
     else if (name === "similar") await renderSimilar(view, Number(parts[1]));
+    else if (name === "vibe") await renderVibe(view, Number(parts[1]), params);
+    else if (name === "counterpoint") await renderCounterpoint(view, Number(parts[1]));
     else if (name === "like") await renderLike(view, params);
     else if (name === "library") await renderLibrary(view, params);
     else if (name === "collections") await renderCollections(view);
@@ -738,6 +740,66 @@ function intentBar(sl, parsed, params) {
   $$("[data-drop]", bar).forEach((b) => (b.onclick = () => set(new Set([...ignore, b.dataset.drop]))));
   $("[data-restore]", bar)?.addEventListener("click", () => set(new Set()));
   return bar;
+}
+
+async function renderVibe(view, id, params) {
+  const mode = params.get("mode") === "vibe_and_subject" ? "vibe_and_subject" : "vibe_only";
+  const [items, photo] = await Promise.all([api(`/api/photos/${id}/vibe?mode=${mode}&limit=120`), api(`/api/photos/${id}`)]);
+  const head = h(`<div class="page-head fade-in"><div style="display:flex;gap:16px;align-items:center">
+      <img src="${previewUrl(id)}" alt="" style="width:84px;height:84px;object-fit:cover;border-radius:16px;box-shadow:var(--shadow);cursor:pointer">
+      <div><h1>More with this vibe</h1><p>${esc(photo.name)} · the same feeling, movement, light and framing, anywhere in your library</p></div></div>
+      <div class="row-actions"><span class="seg">${[["vibe_only", "Vibe only"], ["vibe_and_subject", "Vibe and subject"]].map(([k, l]) => `<button type="button" data-m="${k}" class="${k === mode ? "active" : ""}">${l}</button>`).join("")}</span></div></div>`);
+  $("img", head).onclick = () => openLightbox([photo], 0);
+  $$("[data-m]", head).forEach((b) => (b.onclick = () => go(`#/vibe/${id}?mode=${b.dataset.m}`)));
+  view.append(head);
+  const g = new JGrid(items, { onOpen: (i) => openLightbox(items, i) });
+  view.append(items.length ? g.el : emptyState("〰", "Nothing with this vibe yet", "As more photos are indexed, they'll show up here."));
+}
+
+async function renderCounterpoint(view, id) {
+  const [items, photo] = await Promise.all([api(`/api/photos/${id}/counterpoint?limit=90`), api(`/api/photos/${id}`)]);
+  const head = h(`<div class="page-head fade-in"><div style="display:flex;gap:16px;align-items:center">
+      <img src="${previewUrl(id)}" alt="" style="width:84px;height:84px;object-fit:cover;border-radius:16px;box-shadow:var(--shadow)">
+      <div><h1>Visual counterpoint</h1><p>The same kind of subject or place, with the opposite feeling. Pick one to try them as a diptych.</p></div></div></div>`);
+  view.append(head);
+  const g = new JGrid(items, { onOpen: (i) => openDiptych(photo, items[i]) });
+  view.append(items.length ? g.el : emptyState("◐", "No counterpoint found", "Nothing in your library looks related enough yet."));
+}
+
+// Two photos side by side, as they'd hang or appear in a carousel: border, shape, order, save.
+function openDiptych(a, b) {
+  let left = a, right = b, border = 24, shape = "natural";
+  const el = h(`<div class="diptych" role="dialog" aria-label="Diptych">
+    <div class="dp-tools"><strong>Diptych</strong>
+      <label>Border <input type="range" min="0" max="80" value="24" data-d="border"></label>
+      <span class="seg">${[["natural", "As shot"], ["square", "Square"], ["portrait", "4:5"]].map(([k, l]) => `<button type="button" data-s="${k}">${l}</button>`).join("")}</span>
+      <button class="btn small" data-a="swap">⇄ Swap</button><button class="btn small" data-a="save">Save as collection</button>
+      <button class="icon-btn" data-a="close" aria-label="Close">${I.close}</button></div>
+    <div class="dp-stage"></div></div>`);
+  const draw = () => {
+    $$("[data-s]", el).forEach((x) => x.classList.toggle("active", x.dataset.s === shape));
+    const fit = shape === "square" ? "aspect-ratio:1/1;object-fit:cover" : shape === "portrait" ? "aspect-ratio:4/5;object-fit:cover" : "";
+    $(".dp-stage", el).innerHTML = `<div class="dp-sheet" style="padding:${border}px;gap:${border}px">${[left, right].map((p) => `<img src="/api/photos/${p.id}/original" alt="${esc(p.name)}" style="${fit}">`).join("")}</div>`;
+  };
+  const close = () => { el.remove(); document.removeEventListener("keydown", onKey, true); };
+  const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+  document.addEventListener("keydown", onKey, true);
+  $("[data-d=border]", el).oninput = (e) => { border = Number(e.target.value); draw(); };
+  el.onclick = async (e) => {
+    const sh = e.target.closest("[data-s]")?.dataset.s;
+    if (sh) { shape = sh; draw(); return; }
+    const act = e.target.closest("[data-a]")?.dataset.a;
+    if (act === "close") close();
+    if (act === "swap") { [left, right] = [right, left]; draw(); }
+    if (act === "save") {
+      try {
+        const c = await api("/api/collections", { method: "POST", body: { name: `Diptych: ${left.name} + ${right.name}`.slice(0, 120), emoji: "◐", photo_ids: [left.id, right.id] } });
+        toast(`Saved as <strong>${esc(c.name)}</strong>`, { action: "Open", onAction: () => { close(); go(`#/collection/${c.id}`); } });
+      } catch (err) { fail(err); }
+    }
+  };
+  document.body.append(el);
+  draw();
 }
 
 async function renderSimilar(view, id) {
@@ -1278,6 +1340,8 @@ async function drawLightbox() {
       <button class="btn small ${it.fav ? "fav-on" : ""}" data-a="fav">${I.heart} ${it.fav ? "Favourite" : "Favourite"}</button>
       <button class="btn small" data-a="select">${sel ? "✓ Selected" : "Select"}</button>
       <button class="btn small" data-a="similar">${I.similar} Find similar</button>
+      <button class="btn small" data-a="vibe" title="Photos that feel the same: emotion, movement, light, framing">〰 More with this vibe</button>
+      <button class="btn small" data-a="counterpoint" title="The same kind of subject with the opposite feeling, for a diptych">◐ Counterpoint</button>
       <button class="btn small" data-a="reveal">${I.folder} Show in folder</button>
       <a class="btn small" href="/api/photos/${it.id}/download">${I.download} Download</a>
     </div>
@@ -1320,6 +1384,8 @@ async function drawLightbox() {
     if (a === "fav") { if (await toggleFavourite([it], !it.fav)) { const b = e.target.closest("button"); b.classList.toggle("fav-on", it.fav); } }
     if (a === "copytext") navigator.clipboard?.writeText(d.text).then(() => toast("Text copied"));
     if (a === "similar") go(`#/similar/${it.id}`);
+    if (a === "vibe") go(`#/vibe/${it.id}`);
+    if (a === "counterpoint") go(`#/counterpoint/${it.id}`);
     if (a === "reveal") api(`/api/photos/${it.id}/reveal`, { method: "POST" }).then(() => toast("Opened in your file manager")).catch(fail);
     if (a === "select") { setSelected(it, !isSelected(it.id)); renderTray(); e.target.closest("button").textContent = isSelected(it.id) ? "✓ Selected" : "Select"; }
   };

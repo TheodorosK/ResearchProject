@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, signals, taste, exif
+from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, signals, taste, exif, vibe
 from .indexer import delete_photos, preview_path, switch_model, watcher, worker
 from .vectors import index
 
@@ -631,6 +631,23 @@ def photo_reveal(photo_id: int):
 def photo_similar(photo_id: int, limit: int = 60):
     photo_or_404(photo_id)
     return hydrate(search.similar(photo_id, limit))
+
+
+@app.get("/api/photos/{photo_id}/vibe")
+def photo_vibe(photo_id: int, mode: str = "vibe_only", limit: int = Query(60, le=300)):
+    """Photos with the same vibe (feeling, movement, framing, atmosphere); mode vibe_and_subject also
+    asks that they look alike."""
+    photo_or_404(photo_id)
+    if mode not in ("vibe_only", "vibe_and_subject"):
+        raise HTTPException(400, "mode must be vibe_only or vibe_and_subject")
+    return hydrate(vibe.similar_vibe(photo_id, mode, limit))
+
+
+@app.get("/api/photos/{photo_id}/counterpoint")
+def photo_counterpoint(photo_id: int, limit: int = Query(60, le=300)):
+    """Photos of the same kind of subject or place with the opposite vibe: candidates for a diptych."""
+    photo_or_404(photo_id)
+    return hydrate(vibe.counterpoint(photo_id, limit))
 
 
 class IdsIn(BaseModel):
