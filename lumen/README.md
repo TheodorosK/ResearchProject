@@ -81,7 +81,8 @@ For the whole-photo mood Lumen also uses **emotion prototypes**: what photos lab
 emotion have in common, learned from EmoSet photos (`tools/build_emotion_prototypes.py`,
 `lumen/data/emotion_prototypes.npz`) and mixed in equally. Checked on a different collection,
 Emotion6 (594 photos, 20 searches, photos the prototypes never saw): right photos among the top 25
-were 49% before feeling search, 60% with the descriptions, and 72% with the prototypes too.
+were 49% before feeling search, 60% with the descriptions, and 72% with the prototypes too
+(SigLIP 2 Large: 53%, 63%, 76%).
 EmoSet's licence is for non-commercial research as far as we know: check it before distributing
 Lumen. Prototypes exist per image model; a model without them uses the descriptions alone.
 
