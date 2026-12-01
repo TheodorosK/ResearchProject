@@ -76,6 +76,22 @@ def _read_meta(im: Image.Image):
     return taken, camera or None, lat, lon
 
 
+TAG_LENS_MODEL, TAG_LENS_MAKE = 0xA434, 0xA433
+
+
+def _read_lens(im: Image.Image):
+    """The lens model from EXIF ("RF24-105mm F4 L IS USM"), or None."""
+    try:
+        ifd = im.getexif().get_ifd(EXIF_IFD)
+    except Exception:
+        return None
+    lens = str(ifd.get(TAG_LENS_MODEL) or "").strip().strip("\x00").strip()
+    make = str(ifd.get(TAG_LENS_MAKE) or "").strip().strip("\x00").strip()
+    if lens and make and not lens.lower().startswith(make.lower().split()[0]):
+        lens = f"{make} {lens}"
+    return lens or None
+
+
 def trim_frame(im: Image.Image) -> Image.Image:
     """The photo inside a plain border (the white or black frames added for Instagram and prints),
     so a framed copy is analysed like the original. Returns the image unchanged if there's no frame."""
@@ -107,12 +123,13 @@ def _open_original(path):
     """Decode an original, oriented and RGB, at roughly the size the face detector wants."""
     with Image.open(path) as im:
         taken, camera, lat, lon = _read_meta(im)
+        lens = _read_lens(im)
         im.draft("RGB", (faces.DETECT_SIZE, faces.DETECT_SIZE))  # fast JPEG decode
         im = ImageOps.exif_transpose(im)
         if getattr(im, "n_frames", 1) > 1:
             im.seek(0)
         im = im.convert("RGB")
-    return im, {"taken_at": taken, "camera": camera, "lat": lat, "lon": lon}
+    return im, {"taken_at": taken, "camera": camera, "lat": lat, "lon": lon, "lens": lens}
 
 
 def subfolders_to_scan(dirpath, dirnames, home=None):
@@ -259,6 +276,9 @@ def _catch_up(row):
         if row["meta_v"] < 2 or want_faces:
             im, meta = _open_original(row["path"])
             meta["faces"] = faces.engine.detect(im) if want_faces else None
+        if row["meta_v"] < 7 and "lens" not in meta:
+            with Image.open(row["path"]) as orig:  # header only: no decoding
+                meta["lens"] = _read_lens(orig)
         if row["meta_v"] < 5 and "taken_at" not in meta:
             with Image.open(row["path"]) as orig:  # header only: no decoding
                 meta["taken_at"], meta["camera"], _, _ = _read_meta(orig)
@@ -293,6 +313,8 @@ def _write_meta(c, pid, meta):
         c.execute("UPDATE photos SET lat=?, lon=? WHERE id=?", (meta["lat"], meta["lon"], pid))
     if "framed" in meta:
         c.execute("UPDATE photos SET framed=? WHERE id=?", (meta["framed"], pid))
+    if "lens" in meta:
+        c.execute("UPDATE photos SET lens=? WHERE id=?", (meta["lens"], pid))
     if "taken_at" in meta and meta.get("width") is None:  # catch-up pass (new photos are dated above)
         _set_date(c, pid, meta["taken_at"])
         if meta.get("camera"):

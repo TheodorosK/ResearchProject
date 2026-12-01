@@ -20,7 +20,12 @@ import requests
 from PIL import Image
 
 from . import config, db, rerank
-from .indexer import preview_path
+
+
+def preview_path(photo_id: int):
+    from .indexer import preview_path as path   # late: indexer imports search, which imports this module
+
+    return path(photo_id)
 
 TEXT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"   # ~220 MB, ~50 languages
 SYSTEM = ("You describe photos for a personal photo search engine. Describe only what is visible. "

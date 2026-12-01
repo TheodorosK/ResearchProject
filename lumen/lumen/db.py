@@ -167,7 +167,8 @@ MIGRATIONS = {
         "xmp_v": "INTEGER NOT NULL DEFAULT 0",    # 1 = existing XMP sidecar imported
         "framed": "INTEGER NOT NULL DEFAULT 0",   # 1 = has a plain border (an edited/exported copy)
         "date_source": "TEXT",        # camera (EXIF/video metadata) | filename | file (modification time)
-        "ocr_key": "TEXT",            # which text readers read it, see ocr.engine_key
+        "ocr_key": "TEXT",
+        "lens": "TEXT",               # EXIF lens model            # which text readers read it, see ocr.engine_key
     },
     "persons": {
         "kind": "TEXT NOT NULL DEFAULT 'person'",  # person | pet
@@ -198,6 +199,7 @@ def init():
                 if col not in have:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
         conn.execute("CREATE INDEX IF NOT EXISTS photos_geo ON photos(lat) WHERE lat IS NOT NULL")
+        conn.execute("CREATE INDEX IF NOT EXISTS photos_camera ON photos(camera)")
         if not conn.execute("SELECT 1 FROM photo_text_plain LIMIT 1").fetchone():
             conn.executemany("INSERT INTO photo_text_plain(rowid, plain) VALUES(?, ?)",
                              [(r["rowid"], textnorm.searchable(r["text"]))

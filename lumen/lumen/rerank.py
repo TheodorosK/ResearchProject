@@ -17,7 +17,12 @@ import requests
 from PIL import Image
 
 from . import db
-from .indexer import preview_path
+
+
+def preview_path(photo_id: int):
+    from .indexer import preview_path as path   # late: indexer imports search, which imports this module
+
+    return path(photo_id)
 
 DEFAULT_URL = "http://127.0.0.1:11434/v1"      # Ollama's default
 DEFAULT_MODEL = "qwen2.5vl:7b"

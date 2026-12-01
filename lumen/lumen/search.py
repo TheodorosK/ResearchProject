@@ -264,6 +264,18 @@ def _filtered(ids, filters):
     if filters.get("year_to"):
         where.append("taken_at < ?")
         args.append(datetime(int(filters["year_to"]) + 1, 1, 1).timestamp())
+    if filters.get("camera"):
+        where.append("camera=?")
+        args.append(filters["camera"])
+    if filters.get("lens"):
+        where.append("lens=?")
+        args.append(filters["lens"])
+    if filters.get("date_from"):
+        where.append("taken_at >= ?")
+        args.append(datetime.fromisoformat(filters["date_from"]).timestamp())
+    if filters.get("date_to"):                       # inclusive: the whole of that day
+        where.append("taken_at < ?")
+        args.append(datetime.fromisoformat(filters["date_to"]).timestamp() + 86400)
     if filters.get("collection_id"):
         where.append("id IN (SELECT photo_id FROM collection_items WHERE collection_id=?)")
         args.append(int(filters["collection_id"]))

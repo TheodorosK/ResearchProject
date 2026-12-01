@@ -526,7 +526,7 @@ async function renderSearch(view, params) {
   const title = params.get("title");
   $("#top-search-input").value = title ? "" : q;
   const filters = new URLSearchParams();
-  for (const k of ["year_from", "year_to", "folder_id", "sort", "like", "dislike", "colors", "deep", "copies"]) if (params.get(k)) filters.set(k, params.get(k));
+  for (const k of ["year_from", "year_to", "folder_id", "sort", "like", "dislike", "colors", "deep", "copies", ...GEAR_KEYS]) if (params.get(k)) filters.set(k, params.get(k));
   const head = h(`<div class="search-head fade-in">
       <div class="search-top"><h1 class="search-title">${title ? `${esc(title)}` : q ? `<q>${esc(q)}</q>` : "By colour"}</h1><div class="row-actions"></div></div>
       <div class="filters"></div>
@@ -556,6 +556,7 @@ async function renderSearch(view, params) {
     fs.onchange = () => setParam("folder_id", fs.value);
     f.append(fs);
   }
+  for (const el of await gearFilters(params, setParam)) f.append(el);
   const sortSel = h(`<select aria-label="Order"><option value="relevance">Best match first</option><option value="quality" ${params.get("sort") === "quality" ? "selected" : ""}>Best looking first</option></select>`);
   sortSel.onchange = () => setParam("sort", sortSel.value === "quality" ? "quality" : "");
   f.append(sortSel);
@@ -681,18 +682,43 @@ async function renderLike(view, params) {
 }
 
 // ------------------------------------------------------------------ library
+// Camera, lens and date-range filters, kept in the URL (camera, lens, date_from, date_to).
+const GEAR_KEYS = ["camera", "lens", "date_from", "date_to"];
+async function gearFilters(params, setParam) {
+  const gear = await api("/api/gear").catch(() => ({ cameras: [], lenses: [] }));
+  const out = [];
+  const pick = (key, list, label) => {
+    const cur = params.get(key) || "";
+    if (list.length < 2 && !cur) return;
+    const sel = h(`<select aria-label="${label}"><option value="">${label}: any</option>${list.map((x) => `<option value="${esc(x.name)}" ${x.name === cur ? "selected" : ""}>${esc(x.name)} (${fmt(x.count)})</option>`).join("")}</select>`);
+    sel.onchange = () => setParam(key, sel.value);
+    out.push(sel);
+  };
+  pick("camera", gear.cameras, "Camera");
+  pick("lens", gear.lenses, "Lens");
+  const range = h(`<span class="date-range" title="Taken between these dates"><input type="date" aria-label="From" value="${esc(params.get("date_from") || "")}"><span class="muted">–</span><input type="date" aria-label="To" value="${esc(params.get("date_to") || "")}"></span>`);
+  const [from, to] = $$("input", range);
+  from.onchange = () => setParam("date_from", from.value);
+  to.onchange = () => setParam("date_to", to.value);
+  out.push(range);
+  return out;
+}
+
 async function renderLibrary(view, params) {
   const year = params.get("year");
   const order = params.get("order") || "newest";
   const fav = params.get("fav") === "1", stars = Number(params.get("stars") || 0), tag = params.get("tag");
-  const extra = `${fav ? "&favorite=true" : ""}${stars ? `&min_rating=${stars}` : ""}${tag ? `&tag=${encodeURIComponent(tag)}` : ""}`;
+  const extra = `${fav ? "&favorite=true" : ""}${stars ? `&min_rating=${stars}` : ""}${tag ? `&tag=${encodeURIComponent(tag)}` : ""}${GEAR_KEYS.filter((k) => params.get(k)).map((k) => `&${k}=${encodeURIComponent(params.get(k))}`).join("")}`;
   const [years, tags] = await Promise.all([api("/api/years"), api("/api/tags")]);
   const head = h(`<div class="page-head fade-in"><div><h1>Library</h1><p class="lib-count">&nbsp;</p></div>
      <div class="row-actions"><select class="input" style="height:36px;width:auto;border-radius:999px" aria-label="Order">
        <option value="newest">Newest first</option><option value="oldest" ${order === "oldest" ? "selected" : ""}>Oldest first</option><option value="best" ${order === "best" ? "selected" : ""}>Best looking first</option></select></div></div>`);
-  $("select", head).onchange = (e) => go(`#/library?order=${e.target.value}${year ? `&year=${year}` : ""}`);
-  view.append(head);
   const link = (change) => { const p = new URLSearchParams(params); for (const [k, v] of Object.entries(change)) v ? p.set(k, v) : p.delete(k); return `#/library?${p}`; };
+  $("select", head).onchange = (e) => go(link({ order: e.target.value }));
+  view.append(head);
+  const gearRow = h('<div class="filters" style="margin-bottom:12px"></div>');
+  for (const el of await gearFilters(params, (k, v) => go(link({ [k]: v })))) gearRow.append(el);
+  view.append(gearRow);
   view.append(h(`<div class="chips" style="margin-bottom:12px">
     <a class="chip ${fav ? "active" : ""}" href="${link({ fav: fav ? "" : "1" })}">♥ Favourites</a>
     <a class="chip ${stars >= 4 ? "active" : ""}" href="${link({ stars: stars >= 4 ? "" : "4" })}">★★★★ and up</a>

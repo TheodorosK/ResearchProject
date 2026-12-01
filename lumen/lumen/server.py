@@ -146,8 +146,21 @@ def require_model():
         raise HTTPException(503, "Lumen is still downloading its understanding model (first run only). Try again in a minute.")
 
 
-def filters_from(folder_id=None, year_from=None, year_to=None, collection_id=None):
-    f = {"folder_id": folder_id, "year_from": year_from, "year_to": year_to, "collection_id": collection_id}
+def _iso_day(value, name):
+    if not value:
+        return None
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        raise HTTPException(400, f"{name} should be a date like 2024-07-31")
+    return value[:10]
+
+
+def filters_from(folder_id=None, year_from=None, year_to=None, collection_id=None, camera=None, lens=None,
+                 date_from=None, date_to=None):
+    f = {"folder_id": folder_id, "year_from": year_from, "year_to": year_to, "collection_id": collection_id,
+         "camera": camera, "lens": lens, "date_from": _iso_day(date_from, "date_from"),
+         "date_to": _iso_day(date_to, "date_to")}
     return {k: v for k, v in f.items() if v}
 
 
@@ -414,9 +427,22 @@ def browse(path: str | None = None):
 def list_photos(
     offset: int = 0, limit: int = Query(200, le=1000), folder_id: int | None = None,
     year: int | None = None, order: str = "newest", favorite: bool = False, min_rating: int = 0,
-    tag: str | None = None,
+    tag: str | None = None, camera: str | None = None, lens: str | None = None,
+    date_from: str | None = None, date_to: str | None = None,
 ):
     where, args = ["status='ready'"], []
+    if camera:
+        where.append("camera=?")
+        args.append(camera)
+    if lens:
+        where.append("lens=?")
+        args.append(lens)
+    if date_from:
+        where.append("taken_at >= ?")
+        args.append(datetime.fromisoformat(_iso_day(date_from, "date_from")).timestamp())
+    if date_to:
+        where.append("taken_at < ?")
+        args.append(datetime.fromisoformat(_iso_day(date_to, "date_to")).timestamp() + 86400)
     if favorite:
         where.append("favorite=1")
     if min_rating:
@@ -440,6 +466,16 @@ def list_photos(
     rows = db.q(f"SELECT id FROM photos WHERE {w} ORDER BY taken_at {direction}, id {direction} LIMIT ? OFFSET ?",
                 args + [limit, offset])
     return {"total": total, "items": hydrate([r["id"] for r in rows])}
+
+
+@app.get("/api/gear")
+def gear():
+    """Cameras and lenses in the library, most used first, for the filters."""
+    def counted(col):
+        return [{"name": r["v"], "count": r["n"]} for r in db.q(
+            f"SELECT {col} v, COUNT(*) n FROM photos WHERE status='ready' AND {col} IS NOT NULL AND {col} <> '' "
+            f"GROUP BY {col} ORDER BY n DESC, v")]
+    return {"cameras": counted("camera"), "lenses": counted("lens")}
 
 
 @app.get("/api/years")
@@ -613,12 +649,14 @@ def do_search(
     year_from: int | None = None, year_to: int | None = None, collection_id: int | None = None,
     sort: str = "relevance", like: str | None = None, dislike: str | None = None, colors: str | None = None,
     remember: bool = False, deep: bool = False, copies: bool | None = None,
+    camera: str | None = None, lens: str | None = None, date_from: str | None = None, date_to: str | None = None,
 ):
     require_model()
     if remember and q.strip():
         history.record(q)
     like_ids, dislike_ids = _ids_param(like), _ids_param(dislike)
-    hits = search.text_search(q, limit, sort=sort, filters=filters_from(folder_id, year_from, year_to, collection_id),
+    hits = search.text_search(q, limit, sort=sort, filters=filters_from(folder_id, year_from, year_to, collection_id,
+                                                                    camera, lens, date_from, date_to),
                               like=like_ids, dislike=dislike_ids, colors=_hex_param(colors))
     hidden = 0
     if not (copies if copies is not None else not config.COLLAPSE_COPIES):
