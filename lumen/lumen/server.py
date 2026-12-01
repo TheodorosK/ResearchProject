@@ -1002,6 +1002,7 @@ def add_to_collection(cid: int, body: IdsIn):
         )
         added = conn.total_changes - before
         conn.execute("UPDATE collections SET updated_at=? WHERE id=?", (t, cid))
+    quality.invalidate()
     return {**collection_dict(collection_or_404(cid)), "added": added}
 
 
@@ -1012,6 +1013,7 @@ def remove_from_collection(cid: int, body: IdsIn):
         c.executemany("DELETE FROM collection_items WHERE collection_id=? AND photo_id=?",
                       [(cid, p) for p in body.photo_ids])
         c.execute("UPDATE collections SET updated_at=? WHERE id=?", (db.now(), cid))
+    quality.invalidate()
     return collection_dict(collection_or_404(cid))
 
 

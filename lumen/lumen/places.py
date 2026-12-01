@@ -102,11 +102,16 @@ def label(row) -> str | None:
     return ", ".join(parts) or None
 
 
-_known = {"key": None, "names": {}}
+_known = {"key": None, "names": None}
 
 
 def _known_places():
     """Folded place name -> (column, value) for places that occur in the library."""
+    import time
+
+    if _known.get("names") is not None and time.time() - _known.get("checked", 0.0) < 10:
+        return _known["names"]
+    _known["checked"] = time.time()
     key = tuple(db.one("SELECT COUNT(place_cc) n, MAX(id) m FROM photos"))
     if _known["key"] != key:
         names = {}

@@ -341,6 +341,9 @@ def score_expressions(limit=512):
         neutral = np.eye(len(EXPRESSIONS), dtype=np.float16)[0].tobytes()
         c.executemany("UPDATE faces SET expr_probs=? WHERE id=?",
                       [(neutral, i) for i, t in zip(ids, thumbs) if t is None])
+    from . import quality
+
+    quality.invalidate()
     return len(rows)
 
 

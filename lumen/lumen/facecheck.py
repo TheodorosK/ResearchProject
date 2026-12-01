@@ -120,6 +120,9 @@ def run_pending(limit=256, should_stop=lambda: False) -> int:
     if done:
         with db.tx() as c:
             c.executemany("UPDATE faces SET sharp=?, eyes=?, fq_v=1 WHERE id=?", done)
+        from . import quality
+
+        quality.invalidate()
     return len(done)
 
 

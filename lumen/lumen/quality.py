@@ -71,9 +71,23 @@ def _robust_z(x):
     return (x - med) / max(mad, 1e-6)
 
 
+RECHECK_SECONDS = 3.0      # how often a search may look for changes that affect the scores
+
+
+def invalidate():
+    """Something that affects best-shot scores changed (marks, faces, likes): look again on next use."""
+    _cache["checked"] = 0.0
+
+
 def scores():
     """{photo_id: (quality_z, percentile 0-100)} for every indexed photo; cached until the library changes."""
+    import time
+
     with _lock:
+        if _cache.get("data") is not None and _cache.get("version") == index.version \
+                and time.time() - _cache.get("checked", 0.0) < RECHECK_SECONDS:
+            return _cache["data"]
+        _cache["checked"], _cache["version"] = time.time(), index.version
         key = (index.version, embedder.get().key, db.one("SELECT SUM(meta_v) s FROM photos")["s"],
                tuple(db.one("SELECT SUM(favorite), SUM(rating) FROM photos")),
                tuple(db.one("SELECT COUNT(*), MAX(at) FROM search_feedback")),
@@ -161,10 +175,15 @@ def _taste(ids, mat):
     return taste.scores(ids, mat)
 
 
+_bonus = {"data": None, "ids": None, "arr": None}
+
+
 def bonus(ids, weight=0.3):
     """Small ranking nudge (in z-score units) towards better-looking photos."""
     s = scores()
-    return weight * np.clip(np.array([s.get(int(i), (0.0, 50))[0] for i in ids]), -2, 2)
+    if _bonus["data"] is not s or _bonus["ids"] is not ids:
+        _bonus.update(data=s, ids=ids, arr=np.clip(np.array([s.get(int(i), (0.0, 50))[0] for i in ids]), -2, 2))
+    return weight * _bonus["arr"]
 
 
 def best(limit=24, min_gap=0.92):

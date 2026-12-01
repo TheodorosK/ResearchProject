@@ -37,6 +37,9 @@ def record_feedback(photo_id: int, query: str, verdict: int) -> None:
 
             c.execute("INSERT OR REPLACE INTO search_feedback(photo_id, query, verdict, at) VALUES(?,?,?,?)",
                       (photo_id, q, 1 if verdict > 0 else -1, time.time()))
+    from . import quality
+
+    quality.invalidate()
 
 
 def examples():

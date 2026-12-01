@@ -52,6 +52,9 @@ def update(photo_ids, favorite=None, rating=None, add_tags=(), remove_tags=(), p
             c.executemany("INSERT OR IGNORE INTO photo_tags(photo_id, tag) VALUES(?, ?)", [(pid, t) for t in add_tags])
             c.executemany("DELETE FROM photo_tags WHERE photo_id=? AND lower(tag)=lower(?)",
                           [(pid, t) for t in remove_tags])
+    from . import quality
+
+    quality.invalidate()
     if db.get_setting("write_xmp") == "1":
         for pid in photo_ids:
             write_sidecar(pid)

@@ -534,6 +534,7 @@ def _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits, slot_z=
         if rest:
             subject = robust_z(mat @ embedder.embed_query(rest))
     felt_words = " and ".join(feelings.ADJECTIVES[f] for f in u["feelings"])
+    motion = {lab: _motion_z(ids, lab) for lab in ("still", "dynamic")} if (slot_z or felt) else {}
     fixed = ([f"With {p['name']}" for p in u["people"]] + [f"In {pl['label']}" for pl in u["places"]]
              + ([u["when"].label] if u["when"] and u["when"].label else []))
     for h in hits:
@@ -557,8 +558,8 @@ def _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits, slot_z=
         if k is not None and (zs is not None or zf is not None or slot_z or felt):
             parts = {"subject": zs, "feeling": zf}
             if slot_z or felt:
-                parts["still"] = float(_motion_z(ids, "still")[k])
-                parts["dynamic"] = float(_motion_z(ids, "dynamic")[k])
+                parts["still"] = float(motion["still"][k])
+                parts["dynamic"] = float(motion["dynamic"][k])
             for (fam, lab), zz in (slot_z or {}).items():
                 parts[f"{fam}:{lab}"] = float(zz[k])
             h["parts"] = {n: round(v, 2) for n, v in parts.items() if v is not None}
