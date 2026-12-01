@@ -42,10 +42,12 @@ def client(tmp_path_factory):
         shot(root / f"{name}.jpg", make, model, lens, date, (200, 40 + 30 * i, 40))
     with TestClient(app) as c:
         before = c.get("/api/status").json()["ready"]
-        assert c.post("/api/folders", json={"path": str(root)}).status_code == 200
+        r = c.post("/api/folders", json={"path": str(root)})
+        assert r.status_code == 200
         wait(lambda: (lambda s: s["pending"] == 0 and s["state"] == "idle" and s["ready"] >= before + 4)(
             c.get("/api/status").json()))
         yield c
+        c.delete(f"/api/folders/{r.json()['id']}")     # leave the shared test library as we found it
 
 
 def names(items):
