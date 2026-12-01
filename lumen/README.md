@@ -191,6 +191,13 @@ the CPU: photos per second, the time to index 10,000 photos, and how long a sear
   names in searches. You can merge groups (*Same as…*), correct mistakes (*Not them*), or hide strangers.
 - **What Lumen sees.** The viewer shows a short description and tags ("A dog on the beach at sunset ·
   golden light"). Any text found in the photo can be copied.
+- **Culling.** Press **✓ Cull** on search results, a collection, a memory or the Library to go
+  through those photos full screen with the keyboard: **P** pick, **X** reject, **U** unflag, **0–5**
+  stars, **←/→** move (picking or rejecting moves on), **C** compare two side by side (**Shift+C**
+  four), **Z** zoom into every face from the full-resolution photo, **F** filter picked / rejected /
+  unflagged, **Esc** close. Lumen marks the *best of* each burst, *face soft* and *eyes closed or
+  looking down*, but never flags anything itself. Picks and rejects are kept; the Library filters by
+  them (*✓ Picked*, *✕ Rejected*).
 - **Faces in best shots.** Every face is checked once for focus (detail in the face itself, so a
   sharp background with a soft subject is caught) and for open eyes (MediaPipe). A main face with
   eyes closed counts against a photo, a sharp face for it, a smile a little. Bursts therefore keep

@@ -585,7 +585,9 @@ async function renderSearch(view, params) {
   const saveBtn = h(`<button class="btn small">${I.star} Save as smart collection</button>`);
   saveBtn.onclick = () => openCollectionEditor({ kind: "smart", query: q, name: title || q.replace(/^./, (c) => c.toUpperCase()) });
   const selAll = h('<button class="btn small">Select all</button>');
-  $(".row-actions", head).append(selAll, saveBtn);
+  const cullBtn = h(`<button class="btn small" title="Pick and reject these photos with the keyboard">✓ Cull</button>`);
+  cullBtn.onclick = () => openCull(res.items, title || q || "Search");
+  $(".row-actions", head).append(selAll, saveBtn, cullBtn);
   if (q && !title) {
     // Pin it to the home page so it's one click away next time.
     const pinBtn = h('<button class="btn small"></button>');
@@ -717,13 +719,17 @@ async function renderLibrary(view, params) {
   const year = params.get("year");
   const order = params.get("order") || "newest";
   const fav = params.get("fav") === "1", stars = Number(params.get("stars") || 0), tag = params.get("tag");
-  const extra = `${fav ? "&favorite=true" : ""}${stars ? `&min_rating=${stars}` : ""}${tag ? `&tag=${encodeURIComponent(tag)}` : ""}${GEAR_KEYS.filter((k) => params.get(k)).map((k) => `&${k}=${encodeURIComponent(params.get(k))}`).join("")}`;
+  const pick = params.get("pick");
+  const extra = `${fav ? "&favorite=true" : ""}${stars ? `&min_rating=${stars}` : ""}${tag ? `&tag=${encodeURIComponent(tag)}` : ""}${GEAR_KEYS.filter((k) => params.get(k)).map((k) => `&${k}=${encodeURIComponent(params.get(k))}`).join("")}${pick ? `&pick=${pick}` : ""}`;
   const [years, tags] = await Promise.all([api("/api/years"), api("/api/tags")]);
   const head = h(`<div class="page-head fade-in"><div><h1>Library</h1><p class="lib-count">&nbsp;</p></div>
      <div class="row-actions"><select class="input" style="height:36px;width:auto;border-radius:999px" aria-label="Order">
        <option value="newest">Newest first</option><option value="oldest" ${order === "oldest" ? "selected" : ""}>Oldest first</option><option value="best" ${order === "best" ? "selected" : ""}>Best looking first</option></select></div></div>`);
   const link = (change) => { const p = new URLSearchParams(params); for (const [k, v] of Object.entries(change)) v ? p.set(k, v) : p.delete(k); return `#/library?${p}`; };
   $("select", head).onchange = (e) => go(link({ order: e.target.value }));
+  const libCull = h('<button class="btn small" title="Pick and reject the photos shown here with the keyboard">✓ Cull</button>');
+  libCull.onclick = () => openCull(all, "Library");
+  $(".row-actions", head).prepend(libCull);
   view.append(head);
   const gearRow = h('<div class="filters" style="margin-bottom:12px"></div>');
   for (const el of await gearFilters(params, (k, v) => go(link({ [k]: v })))) gearRow.append(el);
@@ -731,6 +737,8 @@ async function renderLibrary(view, params) {
   view.append(h(`<div class="chips" style="margin-bottom:12px">
     <a class="chip ${fav ? "active" : ""}" href="${link({ fav: fav ? "" : "1" })}">♥ Favourites</a>
     <a class="chip ${stars >= 4 ? "active" : ""}" href="${link({ stars: stars >= 4 ? "" : "4" })}">★★★★ and up</a>
+    <a class="chip ${pick === "1" ? "active" : ""}" href="${link({ pick: pick === "1" ? "" : "1" })}">✓ Picked</a>
+    <a class="chip ${pick === "-1" ? "active" : ""}" href="${link({ pick: pick === "-1" ? "" : "-1" })}">✕ Rejected</a>
     ${tags.slice(0, 12).map((t) => `<a class="chip ${tag === t.tag ? "active" : ""}" href="${link({ tag: tag === t.tag ? "" : t.tag })}">#${esc(t.tag)} <span class="n">${t.n}</span></a>`).join("")}</div>`));
   if (years.length) {
     const chips = h('<div class="chips" style="margin-bottom:20px"></div>');
@@ -841,6 +849,7 @@ async function renderCollection(view, id) {
     });
   }
   if (c.count) btn("Play", I.slides, () => playSlideshow(c.items, c.name, c.description || ""));
+  if (c.count) btn("Cull", "✓", () => openCull(c.items, c.name));
   if (c.count) btn("Describe", "✨", () => describePhotos({ photo_ids: c.items.map((i) => i.id) }, c.name));
   btn("Edit", I.edit, () => openCollectionEditor({ existing: c }));
   if (c.count) btn("Share", I.share, () => openShare(`/api/collections/${c.id}/share`, c.name));
@@ -1873,6 +1882,9 @@ async function renderMemory(view, key) {
   const actions = $(".row-actions", heroEl);
   const play = h(`<button class="btn small">${I.slides} Play</button>`);
   play.onclick = () => playSlideshow(m.items, m.title, m.when);
+  const cullM = h('<button class="btn small">✓ Cull</button>');
+  cullM.onclick = () => openCull(m.items, m.title);
+  actions.append(cullM);
   const save = h(`<button class="btn small">${I.collection} Save as collection</button>`);
   save.onclick = async () => {
     try {
@@ -2022,6 +2034,126 @@ $("#top-search").onsubmit = (e) => {
   if (q) go(`#/search?q=${encodeURIComponent(q)}`);
 };
 $("#tray-clear").onclick = () => { clearSelection(); };
+
+// ------------------------------------------------------------------ culling
+// Full-screen, keyboard-first culling over any list of photos: pick (P), reject (X), unflag (U),
+// stars (0-5), compare side by side (C, Shift+C for four), zoom to faces (Z), filter (F).
+// Lumen only hints (best of a burst, eyes closed, face soft); it never flags anything itself.
+const CULL_KEYS = [["←/→", "previous / next"], ["P", "pick"], ["X", "reject"], ["U", "unflag"], ["0–5", "stars"],
+  ["C", "compare 2 · Shift+C 4"], ["Z", "zoom to faces"], ["F", "filter"], ["Esc", "close"]];
+
+function faceCropStyle(f, it) {
+  // A square around the face (with some margin), cut from the full photo with CSS.
+  const ar = (it.w || 4) / (it.h || 3);
+  const side = Math.min(1, Math.max(f.w, f.h / ar) * 1.7);        // in fractions of the photo's width
+  const sideH = Math.min(1, side * ar);                          // the same square, in fractions of its height
+  const cx = f.x + f.w / 2, cy = f.y + f.h / 2;
+  const left = Math.min(Math.max(cx - side / 2, 0), 1 - side), top = Math.min(Math.max(cy - sideH / 2, 0), 1 - sideH);
+  const px = side >= 1 ? 0 : (left / (1 - side)) * 100, py = sideH >= 1 ? 0 : (top / (1 - sideH)) * 100;
+  return `background-image:url('/api/photos/${it.id}/original');background-size:${100 / side}% auto;background-position:${px}% ${py}%`;
+}
+
+async function openCull(allItems, title = "Cull") {
+  const items = allItems.filter((i) => i.kind !== "video");
+  if (!items.length) return toast("Nothing to cull here.");
+  const info = new Map();
+  const loadInfo = (ids) => api("/api/cull/info", { method: "POST", body: { ids } })
+    .then((r) => r.items.forEach((x) => info.set(x.id, x))).catch(() => {});
+  await loadInfo(items.map((i) => i.id).slice(0, 5000));
+  let filter = "all", idx = 0, compare = 0, faces = false;
+  const el = h(`<div class="cull" role="dialog" aria-label="Cull">
+      <div class="cull-top"><strong class="cull-title"></strong><span class="cull-count muted"></span>
+        <span class="seg cull-filter">${["all", "picked", "rejected", "unflagged"].map((f) => `<button type="button" data-f="${f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</span>
+        <span class="cull-tools"><button type="button" class="btn small" data-a="compare">Compare</button><button type="button" class="btn small" data-a="faces">Faces</button><button type="button" class="btn small" data-a="help">Keys</button><button type="button" class="icon-btn" data-a="close" aria-label="Close">${I.close || "✕"}</button></span></div>
+      <div class="cull-stage"></div>
+      <div class="cull-keys" hidden>${CULL_KEYS.map(([k, v]) => `<span><kbd>${k}</kbd> ${v}</span>`).join("")}</div>
+      <div class="cull-strip"></div></div>`);
+  $(".cull-title", el).textContent = title;
+  document.body.append(el);
+  document.body.style.overflow = "hidden";
+  const visible = () => items.filter((it) => filter === "all" || (filter === "picked" ? it.pick === 1 : filter === "rejected" ? it.pick === -1 : !it.pick));
+  const strip = $(".cull-strip", el), stage = $(".cull-stage", el);
+
+  const flagBadge = (it) => it.pick === 1 ? '<span class="cull-flag pick">✓ Pick</span>' : it.pick === -1 ? '<span class="cull-flag reject">✕ Reject</span>' : "";
+  const pane = (it, current) => {
+    const inf = info.get(it.id) || { hints: [], faces: [] };
+    const hints = inf.hints.map((t) => `<span class="cull-hint ${t.startsWith("Best") ? "good" : "warn"}">${t.startsWith("Best") ? "★" : "⚠"} ${esc(t)}</span>`).join("");
+    const faceTiles = faces && inf.faces.length ? `<div class="cull-faces">${inf.faces.slice(0, 6).map((f) => `<figure><div class="cface" style="${faceCropStyle(f, it)}"></div><figcaption>${[f.name, f.focus && f.focus !== "sharp" ? `⚠ ${f.focus}` : f.focus, f.eyes && f.eyes !== "eyes open" ? `⚠ ${f.eyes}` : f.eyes].filter(Boolean).map(esc).join(" · ")}</figcaption></figure>`).join("")}</div>` : "";
+    return `<div class="cull-pane ${current ? "current" : ""}" data-id="${it.id}">
+      <div class="cull-img"><img src="/api/photos/${it.id}/original" alt="${esc(it.name)}" loading="eager"></div>
+      <div class="cull-meta">${flagBadge(it)}<span class="cull-stars">${"★".repeat(it.rating || 0)}<span class="muted">${"★".repeat(5 - (it.rating || 0))}</span></span>${hints}<span class="muted cull-name">${esc(it.name)}${inf.quality != null ? ` · quality ${inf.quality}` : ""}</span></div>
+      ${faceTiles}</div>`;
+  };
+  const draw = () => {
+    const list = visible();
+    $$(".cull-filter button", el).forEach((b) => b.classList.toggle("active", b.dataset.f === filter));
+    $("[data-a=compare]", el).classList.toggle("active", !!compare);
+    $("[data-a=faces]", el).classList.toggle("active", faces);
+    if (!list.length) {
+      stage.innerHTML = `<div class="cull-empty">No ${filter} photos.</div>`;
+      strip.innerHTML = "";
+      $(".cull-count", el).textContent = "";
+      return;
+    }
+    idx = Math.max(0, Math.min(idx, list.length - 1));
+    const shown = compare ? list.slice(idx, idx + compare) : [list[idx]];
+    stage.className = `cull-stage n${shown.length}`;
+    stage.innerHTML = shown.map((it, k) => pane(it, k === 0)).join("");
+    $$(".cull-pane", stage).forEach((p, k) => (p.onclick = () => { idx += k; draw(); }));
+    $(".cull-count", el).textContent = `${idx + 1} / ${list.length}${filter === "all" ? "" : ` ${filter}`} · ✓ ${items.filter((i) => i.pick === 1).length} · ✕ ${items.filter((i) => i.pick === -1).length}`;
+    strip.innerHTML = list.map((it, k) => `<button type="button" class="cull-thumb ${k === idx ? "current" : ""} ${it.pick === 1 ? "pick" : it.pick === -1 ? "reject" : ""}" data-k="${k}"><img src="${previewUrl(it.id)}" alt="" loading="lazy"></button>`).join("");
+    $$(".cull-thumb", strip).forEach((b) => (b.onclick = () => { idx = Number(b.dataset.k); draw(); }));
+    strip.children[idx]?.scrollIntoView({ block: "nearest", inline: "center" });
+    // Warm up the next photos so moving on is instant.
+    list.slice(idx + shown.length, idx + shown.length + 2).forEach((it) => { new Image().src = `/api/photos/${it.id}/original`; });
+  };
+  const current = () => visible()[idx];
+  const mark = async (change, advance) => {
+    const it = current();
+    if (!it) return;
+    Object.assign(it, change);
+    try { await api("/api/photos/marks", { method: "POST", body: { photo_ids: [it.id], ...change } }); } catch (e) { fail(e); }
+    // In a filtered view the photo may drop out of the list; otherwise move on to the next.
+    const stillShown = visible().includes(it);
+    if (advance && stillShown) idx += 1;
+    draw();
+  };
+  const close = () => {
+    document.removeEventListener("keydown", onKey, true);
+    el.remove();
+    document.body.style.overflow = "";
+    const p = items.filter((i) => i.pick === 1).length, x = items.filter((i) => i.pick === -1).length;
+    if (p || x) toast(`Picked ${p}, rejected ${x}.`, { action: "Show picks", onAction: () => go("#/library?pick=1") });
+  };
+  const onKey = (e) => {
+    if (e.target.matches("input, textarea, select")) return;
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const acts = {
+      Escape: close, ArrowRight: () => { idx += 1; draw(); }, ArrowLeft: () => { idx -= 1; draw(); },
+      p: () => mark({ pick: 1 }, true), x: () => mark({ pick: -1 }, true), u: () => mark({ pick: 0 }, false),
+      c: () => { compare = compare ? 0 : (e.shiftKey ? 4 : 2); draw(); },
+      z: () => { faces = !faces; draw(); },
+      f: () => { const fs = ["all", "picked", "rejected", "unflagged"]; filter = fs[(fs.indexOf(filter) + 1) % 4]; idx = 0; draw(); },
+      "?": () => { $(".cull-keys", el).hidden = !$(".cull-keys", el).hidden; },
+    };
+    if (/^[0-5]$/.test(key)) acts[key] = () => mark({ rating: Number(key) }, false);
+    const fn = acts[key];
+    if (fn) { e.preventDefault(); e.stopPropagation(); fn(); }
+  };
+  document.addEventListener("keydown", onKey, true);
+  el.onclick = (e) => {
+    const f = e.target.closest("[data-f]")?.dataset.f;
+    if (f) { filter = f; idx = 0; draw(); return; }
+    const a = e.target.closest("[data-a]")?.dataset.a;
+    if (a === "close") close();
+    if (a === "compare") { compare = compare ? 0 : 2; draw(); }
+    if (a === "faces") { faces = !faces; draw(); }
+    if (a === "help") $(".cull-keys", el).hidden = !$(".cull-keys", el).hidden;
+  };
+  $(".cull-keys", el).hidden = !!store.get("cull-keys-seen", false);
+  store.set("cull-keys-seen", true);
+  draw();
+}
 
 document.addEventListener("keydown", (e) => {
   const typing = e.target.matches("input, textarea, select");

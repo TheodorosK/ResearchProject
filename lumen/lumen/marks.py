@@ -37,7 +37,7 @@ def all_tags():
                                   "WHERE p.status='ready' GROUP BY tag ORDER BY n DESC, tag")]
 
 
-def update(photo_ids, favorite=None, rating=None, add_tags=(), remove_tags=()):
+def update(photo_ids, favorite=None, rating=None, add_tags=(), remove_tags=(), pick=None):
     """Apply changes to several photos at once; returns how many changed."""
     add_tags = [t.strip().lstrip("#")[:60] for t in add_tags if t.strip().lstrip("#")]
     remove_tags = [t.strip().lstrip("#") for t in remove_tags]
@@ -47,6 +47,8 @@ def update(photo_ids, favorite=None, rating=None, add_tags=(), remove_tags=()):
                 c.execute("UPDATE photos SET favorite=? WHERE id=?", (int(bool(favorite)), pid))
             if rating is not None:
                 c.execute("UPDATE photos SET rating=? WHERE id=?", (max(0, min(5, int(rating))), pid))
+            if pick is not None:
+                c.execute("UPDATE photos SET pick=? WHERE id=?", (max(-1, min(1, int(pick))), pid))
             c.executemany("INSERT OR IGNORE INTO photo_tags(photo_id, tag) VALUES(?, ?)", [(pid, t) for t in add_tags])
             c.executemany("DELETE FROM photo_tags WHERE photo_id=? AND lower(tag)=lower(?)",
                           [(pid, t) for t in remove_tags])

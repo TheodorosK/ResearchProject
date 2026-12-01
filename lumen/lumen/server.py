@@ -72,7 +72,7 @@ def hydrate(items):
     for i in range(0, len(ids), 900):
         chunk = ids[i : i + 900]
         for r in db.q(
-            f"SELECT id, path, width, height, taken_at, camera, folder_id, lat, lon, size, kind, duration, favorite, rating, date_source, "
+            f"SELECT id, path, width, height, taken_at, camera, folder_id, lat, lon, size, kind, duration, favorite, rating, pick, date_source, "
             f"place_city, place_region, place_country FROM photos "
             f"WHERE id IN ({','.join('?' * len(chunk))})",
             chunk,
@@ -101,6 +101,7 @@ def hydrate(items):
             "date_source": r["date_source"],
             "fav": bool(r["favorite"]),
             "rating": r["rating"],
+            "pick": r["pick"],
         })
     return out
 
@@ -439,9 +440,12 @@ def list_photos(
     offset: int = 0, limit: int = Query(200, le=1000), folder_id: int | None = None,
     year: int | None = None, order: str = "newest", favorite: bool = False, min_rating: int = 0,
     tag: str | None = None, camera: str | None = None, lens: str | None = None,
-    date_from: str | None = None, date_to: str | None = None,
+    date_from: str | None = None, date_to: str | None = None, pick: int | None = Query(None, ge=-1, le=1),
 ):
     where, args = ["status='ready'"], []
+    if pick is not None:
+        where.append("pick=?")
+        args.append(pick)
     if camera:
         where.append("camera=?")
         args.append(camera)
@@ -710,6 +714,58 @@ def _with_copy_names(items):
         if it.get("copies"):
             it["copy_names"] = [names[i] for i in it["copies"] if i in names]
     return items
+
+
+class CullIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=5000)
+
+
+@app.post("/api/cull/info")
+def cull_info(body: CullIn):
+    """What the culling view needs for a list of photos: each one's faces (box, focus, eyes,
+    expression), its best-shot percentile, and which photos in the list are one moment (a burst or
+    copies), with the best of them."""
+    ids = list(dict.fromkeys(body.ids))
+    wanted = set(ids)
+    q = quality.scores()
+    detail = quality.face_detail()
+    faces_by = {}
+    for k in range(0, len(ids), 900):
+        chunk = ids[k : k + 900]
+        for r in db.q(f"SELECT f.photo_id, f.x, f.y, f.w, f.h, f.sharp, f.eyes, f.expr_probs, p.name FROM faces f "
+                      f"LEFT JOIN persons p ON p.id=f.person_id WHERE f.kind='person' "
+                      f"AND f.photo_id IN ({','.join('?' * len(chunk))}) ORDER BY f.w DESC", chunk):
+            focus, eyes = facecheck.verdict(r["sharp"], r["eyes"])
+            label, prob = faces.expression_of(r["expr_probs"])
+            faces_by.setdefault(r["photo_id"], []).append({
+                "x": r["x"], "y": r["y"], "w": r["w"], "h": r["h"], "name": r["name"], "focus": focus, "eyes": eyes,
+                "expression": label if label and prob >= 0.5 else None})
+    groups = {}
+    for kind in ("bursts", "duplicates"):
+        for g in duplicates.find(kind):
+            members = [p for p in g["photo_ids"] if p in wanted]
+            if len(members) < 2:
+                continue
+            # For culling, "best" is the best-looking frame (faces included), whatever the group kind.
+            best = max(members, key=lambda p: (q.get(p, (-99.0, 0))[0], -g["photo_ids"].index(p)))
+            for p in members:
+                groups[p] = {"key": g["key"], "size": len(members), "best": best, "kind": kind}
+    out = []
+    for pid in ids:
+        fs = faces_by.get(pid, [])
+        main = [f for f in fs if f["w"] >= max(quality.MAIN_FACE_SHARE * (fs[0]["w"] if fs else 0), quality.MIN_MAIN_FACE)]
+        hints = []
+        g = groups.get(pid)
+        if g and g["best"] == pid:
+            hints.append(f"Best of {g['size']}")
+        if any(f["eyes"] and f["eyes"] != "eyes open" for f in main):
+            hints.append("Eyes closed or looking down")
+        if any(f["focus"] == "soft" for f in main):
+            hints.append("Face soft")
+        d = detail.get(pid)
+        out.append({"id": pid, "quality": q.get(pid, (None, None))[1], "faces": fs, "group": g, "hints": hints,
+                    "smile": round(d["smile"], 2) if d else None})
+    return {"items": out}
 
 
 class RerankIn(BaseModel):
@@ -1046,13 +1102,14 @@ class MarksIn(BaseModel):
     photo_ids: list[int]
     favorite: bool | None = None
     rating: int | None = Field(default=None, ge=0, le=5)
+    pick: int | None = Field(default=None, ge=-1, le=1)      # culling: 1 pick, -1 reject, 0 clear
     add_tags: list[str] = Field(default_factory=list)
     remove_tags: list[str] = Field(default_factory=list)
 
 
 @app.post("/api/photos/marks")
 def set_marks(body: MarksIn):
-    marks.update(body.photo_ids[:5000], body.favorite, body.rating, body.add_tags, body.remove_tags)
+    marks.update(body.photo_ids[:5000], body.favorite, body.rating, body.add_tags, body.remove_tags, body.pick)
     return {"updated": len(body.photo_ids), "tags": marks.all_tags()}
 
 

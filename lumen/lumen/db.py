@@ -168,7 +168,8 @@ MIGRATIONS = {
         "framed": "INTEGER NOT NULL DEFAULT 0",   # 1 = has a plain border (an edited/exported copy)
         "date_source": "TEXT",        # camera (EXIF/video metadata) | filename | file (modification time)
         "ocr_key": "TEXT",
-        "lens": "TEXT",               # EXIF lens model            # which text readers read it, see ocr.engine_key
+        "lens": "TEXT",               # EXIF lens model
+        "pick": "INTEGER NOT NULL DEFAULT 0",     # culling flag: 1 picked, -1 rejected, 0 not flagged            # which text readers read it, see ocr.engine_key
     },
     "persons": {
         "kind": "TEXT NOT NULL DEFAULT 'person'",  # person | pet
