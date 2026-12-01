@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, signals, taste, exif, vibe, critique
+from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, signals, taste, exif, vibe, critique, insights, zine
 from .indexer import delete_photos, preview_path, switch_model, watcher, worker
 from .vectors import index
 
@@ -641,6 +641,48 @@ def photo_vibe(photo_id: int, mode: str = "vibe_only", limit: int = Query(60, le
     if mode not in ("vibe_only", "vibe_and_subject"):
         raise HTTPException(400, "mode must be vibe_only or vibe_and_subject")
     return hydrate(vibe.similar_vibe(photo_id, mode, limit))
+
+
+@app.get("/api/insights")
+def get_insights():
+    """Your photographic signature, blind spots with photos from them, and hidden photo essays."""
+    return {
+        "signature": insights.signature(),
+        "blind_spots": [{**b, "photos": hydrate(b.pop("photo_ids"))} for b in insights.blind_spots()],
+        "essays": [{**e, "photos": hydrate(e["photo_ids"][:8])} for e in insights.essays()],
+    }
+
+
+class SequenceIn(BaseModel):
+    photo_ids: list[int] = Field(min_length=2, max_length=60)
+    arc: str = "smooth_flow"
+
+
+@app.post("/api/sequence")
+def sequence_photos(body: SequenceIn):
+    """Order photos for a zine or series along an arc, with how smooth each step is."""
+    try:
+        order, smooth = zine.sequence(body.photo_ids, body.arc)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"items": hydrate(order), "smoothness": smooth}
+
+
+class SmoothIn(BaseModel):
+    photo_ids: list[int] = Field(min_length=2, max_length=60)
+
+
+@app.post("/api/sequence/smoothness")
+def sequence_smoothness(body: SmoothIn):
+    """Smoothness of each step for an order you arranged yourself."""
+    co = zine.coordinates(body.photo_ids)
+    ids = [p for p in body.photo_ids if p in co]
+    return {"smoothness": [zine.smoothness(co[a], co[b]) for a, b in zip(ids, ids[1:])]}
+
+
+@app.get("/api/insights/map")
+def get_insights_map():
+    return insights.archive_map()
 
 
 @app.get("/api/photos/{photo_id}/critique")

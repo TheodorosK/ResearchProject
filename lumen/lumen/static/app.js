@@ -304,6 +304,8 @@ async function route() {
     else if (name === "like") await renderLike(view, params);
     else if (name === "library") await renderLibrary(view, params);
     else if (name === "collections") await renderCollections(view);
+    else if (name === "insights") await renderInsights(view);
+    else if (name === "zine") await renderZine(view, params);
     else if (name === "people") await renderPeople(view, params);
     else if (name === "person") await renderPerson(view, Number(parts[1]));
     else if (name === "map") await renderMap(view, params);
@@ -935,6 +937,95 @@ function newCollectionCard(preset = {}) {
   const el = h(`<button class="ccard new"><span><span class="plus">+</span>New collection</span></button>`);
   el.onclick = () => openCollectionEditor(preset);
   return el;
+}
+
+// Zine / series sequencer: order photos along an arc, show how smooth each step is, drag to reorder.
+async function renderZine(view, params) {
+  const ids = (params.get("ids") || "").split(",").map(Number).filter(Boolean);
+  const title = params.get("title") || "Series";
+  let arc = params.get("arc") || "smooth_flow";
+  view.append(h(`<div class="page-head fade-in"><div><h1>Sequence</h1><p>${esc(title)}</p></div>
+    <div class="row-actions"><span class="seg">${[["smooth_flow", "Smooth flow"], ["rising", "Rising"], ["calm_resolution", "Calm resolution"]].map(([k, l]) => `<button type="button" data-arc="${k}">${l}</button>`).join("")}</span>
+    <button class="btn small" data-a="save">Save in this order</button><button class="btn small" data-a="export">Export numbering</button></div></div>`));
+  if (ids.length < 2) { view.append(emptyState("📖", "Pick at least two photos", "Select photos and choose Sequence, or start from a hidden photo essay.")); return; }
+  const strip = h('<div class="zine-strip"></div>');
+  view.append(strip);
+  let items = [], smooth = [];
+  const draw = () => {
+    $$("[data-arc]", view).forEach((b) => b.classList.toggle("active", b.dataset.arc === arc));
+    strip.innerHTML = items.map((it, k) => `${k ? `<span class="zine-join" title="How smoothly this follows the previous photo"><i style="opacity:${0.25 + 0.75 * (smooth[k - 1] ?? 0.5)}" class="${(smooth[k - 1] ?? 1) < 0.35 ? "jump" : ""}"></i></span>` : ""}
+      <figure class="zine-frame" draggable="true" data-k="${k}"><img src="${previewUrl(it.id)}" alt=""><figcaption>${k + 1}</figcaption></figure>`).join("");
+    let from = null;
+    $$(".zine-frame", strip).forEach((f) => {
+      f.ondragstart = () => { from = Number(f.dataset.k); };
+      f.ondragover = (e) => e.preventDefault();
+      f.ondrop = async (e) => {
+        e.preventDefault();
+        const to = Number(f.dataset.k);
+        if (from == null || from === to) return;
+        const [m] = items.splice(from, 1);
+        items.splice(to, 0, m);
+        smooth = (await api("/api/sequence/smoothness", { method: "POST", body: { photo_ids: items.map((i) => i.id) } })).smoothness;
+        draw();
+      };
+      f.onclick = () => openLightbox(items, Number(f.dataset.k));
+    });
+  };
+  const load = async () => {
+    const r = await api("/api/sequence", { method: "POST", body: { photo_ids: ids, arc } });
+    items = r.items; smooth = r.smoothness; draw();
+  };
+  $$("[data-arc]", view).forEach((b) => (b.onclick = () => { arc = b.dataset.arc; load().catch(fail); }));
+  $("[data-a=save]", view).onclick = async () => {
+    const c = await api("/api/collections", { method: "POST", body: { name: title.replace(/ \(\d+ photos\)$/, "").slice(0, 110) + " · sequence", emoji: "📖", photo_ids: items.map((i) => i.id) } }).catch(fail);
+    if (c) toast(`Saved as <strong>${esc(c.name)}</strong>`, { action: "Open", onAction: () => go(`#/collection/${c.id}`) });
+  };
+  $("[data-a=export]", view).onclick = () => {
+    const text = items.map((it, k) => `${String(k + 1).padStart(2, "0")}\t${it.name}`).join("\n") + "\n";
+    const a = h(`<a download="${esc(title.replace(/[^\w -]+/g, "").trim() || "sequence")}.txt"></a>`);
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    a.click();
+  };
+  await load();
+}
+
+async function renderInsights(view) {
+  const [d, map] = await Promise.all([api("/api/insights"), api("/api/insights/map")]);
+  view.append(h(`<div class="page-head fade-in"><div><h1>Insights</h1><p>Your photographic signature, the places your camera rarely goes, and photo essays hiding in your archive.</p></div></div>`));
+  const sig = d.signature;
+  view.append(h(`<section class="panel fade-in"><h2>Your signature</h2>${sig.lines.length
+    ? `<ul class="sig-lines">${sig.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul><p class="muted" style="margin:0">From ${fmt(sig.loved)} photos you love: favourites, 4–5 stars, collections and 👍.</p>`
+    : `<p class="muted" style="margin:0">${sig.loved < sig.needed ? `Mark at least ${sig.needed} photos you love (♥, 4–5 stars, a collection or 👍) and Lumen will describe what they have in common. You have ${fmt(sig.loved)}.` : "Nothing sets the photos you love apart from the rest yet."}</p>`}</section>`));
+  // The map: stillness <-> movement across, calm/melancholy <-> joy/energy up.
+  const W = 720, H = 420, sx = (x) => W / 2 + (x / 3) * (W / 2 - 20), sy = (y) => H / 2 - (y / 3) * (H / 2 - 20);
+  const pts = map.points.map((p) => `<circle cx="${sx(p.x).toFixed(1)}" cy="${sy(p.y).toFixed(1)}" r="${p.loved ? 4.5 : 2.6}" class="${p.loved ? "loved" : ""}" data-id="${p.id}"><title>Open</title></circle>`).join("");
+  const mapEl = h(`<section class="panel fade-in"><h2>Your archive, by feeling and movement</h2>
+    <svg class="dna-map" viewBox="0 0 ${W} ${H}" role="img" aria-label="Photos placed by stillness and movement, and calm and joy">
+      <line x1="${W / 2}" y1="10" x2="${W / 2}" y2="${H - 10}"/><line x1="10" y1="${H / 2}" x2="${W - 10}" y2="${H / 2}"/>
+      <text x="14" y="${H / 2 - 8}">stillness</text><text x="${W - 14}" y="${H / 2 - 8}" text-anchor="end">movement</text>
+      <text x="${W / 2 + 8}" y="22">joy · energy</text><text x="${W / 2 + 8}" y="${H - 14}">calm · melancholy</text>${pts}</svg>
+    <p class="muted" style="margin:6px 0 0">Larger dots are photos you love. Click a dot to open it.</p></section>`);
+  $$("circle", mapEl).forEach((c) => (c.onclick = async () => openLightbox([await api(`/api/photos/${c.dataset.id}`)], 0)));
+  view.append(mapEl);
+  for (const b of d.blind_spots) {
+    const sec = h(`<section class="section fade-in"><div class="section-head"><h2>Blind spot: ${esc(b.name)}</h2><span class="muted">${b.share_loved}% of the photos you love, ${b.share_all}% of your library. Good photos from there you haven't rated:</span></div></section>`);
+    sec.append(new JGrid(b.photos, { onOpen: (i) => openLightbox(b.photos, i) }).el);
+    view.append(sec);
+  }
+  const shelf = h(`<section class="section fade-in"><div class="section-head"><h2>Hidden photo essays</h2><span class="muted">Photos from different days that share a look and a feeling</span></div><div class="essays"></div></section>`);
+  if (!d.essays.length) $(".essays", shelf).append(h('<p class="muted">None yet. Essays appear once there are enough photos from different days that belong together.</p>'));
+  for (const e of d.essays) {
+    const card = h(`<div class="essay"><div class="essay-strip">${e.photos.map((p) => `<img src="${previewUrl(p.id)}" alt="">`).join("")}</div>
+      <div class="essay-foot"><strong>${esc(e.title)}</strong><span class="muted">${e.days ? `${e.days} days` : ""}</span>
+      <button class="btn small" data-a="save">Save as collection</button><button class="btn small" data-a="zine">Sequence</button></div></div>`);
+    $("[data-a=save]", card).onclick = async () => {
+      const c = await api("/api/collections", { method: "POST", body: { name: e.title.replace(/ \(\d+ photos\)$/, "").slice(0, 120), emoji: "📖", photo_ids: e.photo_ids } }).catch(fail);
+      if (c) toast(`Saved as <strong>${esc(c.name)}</strong>`, { action: "Open", onAction: () => go(`#/collection/${c.id}`) });
+    };
+    $("[data-a=zine]", card).onclick = () => go(`#/zine?ids=${e.photo_ids.join(",")}&title=${encodeURIComponent(e.title)}`);
+    $(".essays", shelf).append(card);
+  }
+  view.append(shelf);
 }
 
 async function renderCollections(view) {

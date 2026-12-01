@@ -704,3 +704,24 @@ textarea.input { height: auto; min-height: 72px; padding: 10px 14px; resize: ver
 .lb-stage { position: relative; }
 .lb-stage.previewing img { transition: transform .3s; }
 .crop-guide { position: absolute; border: 2px dashed #fff; box-shadow: 0 0 0 9999px rgba(0,0,0,.45); pointer-events: none; }
+
+.sig-lines { margin: 0 0 8px; padding-left: 18px; line-height: 1.7; }
+.dna-map { width: 100%; max-width: 760px; height: auto; display: block; }
+.dna-map line { stroke: var(--line); }
+.dna-map text { fill: var(--muted); font-size: 12px; }
+.dna-map circle { fill: #8a8f98; opacity: .55; cursor: pointer; }
+.dna-map circle.loved { fill: var(--accent); opacity: .95; }
+.essays { display: grid; gap: 14px; }
+.essay { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.essay-strip { display: flex; height: 110px; overflow: hidden; }
+.essay-strip img { height: 110px; flex: 1 1 0; min-width: 0; object-fit: cover; }
+.essay-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 12px; }
+.essay-foot strong { margin-right: auto; }
+
+.zine-strip { display: flex; align-items: center; gap: 0; overflow-x: auto; padding: 12px 2px 18px; }
+.zine-frame { margin: 0; flex: none; cursor: grab; }
+.zine-frame img { height: 190px; border-radius: 6px; display: block; box-shadow: var(--shadow); }
+.zine-frame figcaption { text-align: center; font-size: 12px; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.zine-join { width: 26px; flex: none; display: flex; justify-content: center; }
+.zine-join i { width: 14px; height: 4px; border-radius: 2px; background: #22a06b; display: block; }
+.zine-join i.jump { background: #e5533d; }
