@@ -6,7 +6,7 @@ from datetime import datetime
 
 import numpy as np
 
-from . import colors as colour, dates, db, deep, embedder, exif, faces, feelings, intent, ocr, places, quality, signals, look
+from . import colors as colour, dates, db, deep, embedder, exif, faces, feelings, genres, intent, ocr, places, quality, signals, look
 from .vectors import index
 
 # Cutoffs on a robust z-score (median/MAD of the whole library), so they hold for any model and
@@ -466,6 +466,13 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
             proto = feelings.prototype(positive, embedder.get().key)
             if proto is not None and len(proto) == mat.shape[1]:
                 scores = (1 - PROTOTYPE_MIX) * robust_z(scores) + PROTOTYPE_MIX * robust_z(mat @ proto)
+        # A named genre (street, cinematic, fine art, landscape): what labelled photos of it share.
+        sl = u.get("slots")
+        gp = genres.search_prototype(sl["style"], embedder.get().key) if sl and sl.get("style") else None
+        if gp is not None and len(gp) == mat.shape[1]:
+            own_subject = sl["subject"] and not intent.is_only_style(sl["subject"])
+            m = genres.SEARCH_MIX_WITH_SUBJECT if own_subject else genres.SEARCH_MIX
+            scores = (1 - m) * robust_z(scores) + m * robust_z(mat @ gp)
     # Among similar matches, prefer the better-looking photo.
     bonus = quality.bonus(ids)
     if date_bonus is not None:

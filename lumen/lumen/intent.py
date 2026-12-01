@@ -47,7 +47,8 @@ SLOT_WORDS = [
     (r"ασπρόμαυρ", ("look", "monochrome")), (r"πολύχρωμ", ("look", "vibrant")),
     # style
     (r"street photography|street photos?|street photographs?|street scenes?", ("style", "street")), (r"documentary|photojournalism", ("style", "documentary")),
-    (r"fine art", ("style", "fine_art_minimalist")), (r"architecture|architectural|buildings?", ("style", "architectural")),
+    (r"fine art", ("style", "fine_art_minimalist")), (r"cinematic|filmic|film stills?|movie stills?", ("style", "cinematic")),
+    (r"κινηματογραφικ", ("style", "cinematic")), (r"architecture|architectural|buildings?", ("style", "architectural")),
     (r"environmental portraits?|portraits?", ("style", "environmental_portrait")), (r"landscapes?", ("style", "landscape")),
     (r"noir", ("style", "night_noir")), (r"abstract", ("style", "abstract")), (r"still life", ("style", "still_life")),
     (r"sports?|action shots?", ("style", "action")),
@@ -125,3 +126,18 @@ def parse(raw: str):
             "framing": slots["framing"], "mood": slots["mood"], "comp": slots["comp"], "style": slots["style"],
             "look": slots["look"],
             "modifiers": modifiers, "conversational": conversational}
+
+
+_GENERIC = {"photo", "photos", "photograph", "photographs", "photography", "picture", "pictures", "image", "images",
+            "shot", "shots", "φωτογραφία", "φωτογραφίες"}
+
+
+def is_only_style(subject: str) -> bool:
+    """True when a subject is nothing but genre words ('street photography', 'cinematic shots'), so a
+    search is about the genre itself rather than a thing photographed in it."""
+    text = subject
+    for rx, (fam, _) in _COMPILED:
+        if fam == "style":
+            text = rx.sub(" ", text)
+    left = [w for w in re.split(r"[\s,]+", text.lower()) if w and w not in _SMALL and w not in _GENERIC]
+    return not left

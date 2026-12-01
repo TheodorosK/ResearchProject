@@ -13,7 +13,7 @@ import threading
 
 import numpy as np
 
-from . import embedder
+from . import embedder, genres
 from .vectors import index
 
 FAMILIES = {
@@ -48,6 +48,7 @@ FAMILIES = {
     },
     "style": {   # Milestone 16: the style spectrum
         "street": ["candid street photography in the city"],
+        "cinematic": ["a cinematic film still with dramatic colour grading", "cinematic photography with moody light"],
         "documentary": ["documentary photojournalism of everyday life"],
         "fine_art_minimalist": ["minimalist fine art photography"],
         "architectural": ["architectural photography of buildings"],
@@ -75,7 +76,7 @@ WORDS = {
     "silhouette": "a silhouette", "reflection": "a reflection", "frame_within_frame": "a frame within the frame",
     "leading_lines": "leading lines", "symmetry": "symmetry", "street": "Street", "documentary": "Documentary",
     "fine_art_minimalist": "Minimalist", "architectural": "Architectural", "environmental_portrait": "Portrait",
-    "landscape": "Landscape", "night_noir": "Noir", "abstract": "Abstract", "still_life": "Still life",
+    "landscape": "Landscape", "cinematic": "Cinematic", "night_noir": "Noir", "abstract": "Abstract", "still_life": "Still life",
     "action": "Action", "chiaroscuro": "Chiaroscuro", "layered_reflections": "Layered reflections",
     "decisive_geometry": "Decisive geometry", "new_topographics": "New topographics",
     "nocturne_cinema": "Nocturne cinema",
@@ -119,6 +120,14 @@ def _state():
                 med = np.median(S, 0)
                 mad = np.maximum(np.median(np.abs(S - med), 0) * 1.4826, 1e-6)
                 Z = ((S - med) / mad).astype(np.float32)
+                # Genres learned from labelled photos (genres.py) sharpen the matching style labels.
+                for j, (fam, lab) in enumerate(keys):
+                    p = genres.prototype(lab, embedder.get().key) if fam == "style" else None
+                    if p is not None and len(p) == mat.shape[1]:
+                        s = mat @ p
+                        pm = np.median(s)
+                        pz = (s - pm) / max(np.median(np.abs(s - pm)) * 1.4826, 1e-6)
+                        Z[:, j] = (1 - genres.SIGNAL_MIX) * Z[:, j] + genres.SIGNAL_MIX * pz
             else:
                 Z = np.zeros((0, len(keys)), np.float32)
             _cache.update(key=key, ids=ids, pos={int(i): k for k, i in enumerate(ids)}, keys=keys,

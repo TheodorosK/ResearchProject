@@ -729,7 +729,7 @@ function intentBar(sl, parsed, params) {
     low_key: "low-key", golden_hour: "golden hour", night: "night", snow: "snow", silhouette: "silhouette", reflection: "reflection",
     frame_within_frame: "frame within a frame", leading_lines: "leading lines", symmetry: "symmetry", street: "street photography",
     documentary: "documentary", fine_art_minimalist: "fine art", architectural: "architecture", environmental_portrait: "portrait",
-    landscape: "landscape", night_noir: "noir", abstract: "abstract", still_life: "still life", action: "action",
+    landscape: "landscape", cinematic: "cinematic", night_noir: "noir", abstract: "abstract", still_life: "still life", action: "action",
     monochrome: "black and white", high_contrast_bw: "high-contrast black and white", muted_tones: "muted colours",
     vibrant: "vibrant colour", complementary: "complementary colours" };
   const pills = [];
