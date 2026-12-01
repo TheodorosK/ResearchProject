@@ -1,7 +1,8 @@
 name: Build Lumen desktop app
 
-# Builds double-click apps for Windows, macOS and Linux. Run it by hand from the Actions tab, or push
-# a tag like `lumen-v0.1.0`. The apps are attached to the run as downloadable artifacts.
+# Builds the installers: a .dmg for macOS (Apple Silicon), a Setup.exe for Windows, and a tarball
+# for Linux. Run it by hand from the Actions tab, or push a tag like `lumen-v0.9.0`. The installers
+# are attached to the run as downloadable artifacts.
 on:
   workflow_dispatch:
   push:
@@ -17,7 +18,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 50
     defaults:
       run:
         working-directory: lumen
@@ -30,6 +31,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller pystray
+      - name: Version
+        id: version
+        shell: bash
+        run: echo "v=$(python -c 'import re;print(re.search(r"__version__ = \"([^\"]+)\"", open("lumen/__init__.py").read()).group(1))')" >> "$GITHUB_OUTPUT"
       - name: Test
         run: |
           pip install pytest httpx pytest-timeout
@@ -38,22 +43,35 @@ jobs:
       - name: Build
         working-directory: lumen/packaging
         run: pyinstaller --noconfirm lumen.spec
-      - name: Package (macOS)
+      - name: Package (macOS disk image)
         if: runner.os == 'macOS'
         working-directory: lumen/packaging/dist
-        run: ditto -c -k --keepParent Lumen.app Lumen-macOS.zip
-      - name: Package (Windows)
+        run: |
+          mkdir dmg
+          cp -R Lumen.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "Lumen ${{ steps.version.outputs.v }}" -srcfolder dmg -ov -format UDZO "Lumen-${{ steps.version.outputs.v }}-macOS.dmg"
+      - name: Package (Windows installer)
         if: runner.os == 'Windows'
-        working-directory: lumen/packaging/dist
+        working-directory: lumen/packaging
         shell: pwsh
-        run: Compress-Archive -Path Lumen -DestinationPath Lumen-Windows.zip
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc "/DAppVersion=${{ steps.version.outputs.v }}" lumen.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package (Linux)
         if: runner.os == 'Linux'
         working-directory: lumen/packaging/dist
-        run: tar czf Lumen-Linux.tar.gz Lumen
+        run: tar czf "Lumen-${{ steps.version.outputs.v }}-Linux.tar.gz" Lumen
       - uses: actions/upload-artifact@v4
         with:
-          name: Lumen-${{ runner.os }}
+          name: Lumen-${{ steps.version.outputs.v }}-${{ runner.os }}
           path: |
-            lumen/packaging/dist/*.zip
+            lumen/packaging/dist/*.dmg
+            lumen/packaging/dist/*Setup.exe
             lumen/packaging/dist/*.tar.gz

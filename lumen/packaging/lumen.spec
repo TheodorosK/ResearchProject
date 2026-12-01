@@ -1,9 +1,14 @@
 # PyInstaller spec for the Lumen desktop app.  Build from the `lumen/` folder:
 #     pyinstaller packaging/lumen.spec
 # Models are not bundled: they are downloaded on first run into ~/.lumen/models.
+import re
 import sys
+from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all, collect_submodules
+
+HERE = Path(SPECPATH)
+VERSION = re.search(r'__version__ = "([^"]+)"', (HERE.parent / "lumen" / "__init__.py").read_text()).group(1)
 
 datas = [("../lumen/static", "lumen/static"), ("../lumen/data", "lumen/data")]
 binaries = []
@@ -17,8 +22,11 @@ for pkg in ("fastembed", "rapidocr", "reverse_geocoder", "pillow_heif", "av", "o
 a = Analysis(["launch.py"], pathex=[".."], datas=datas, binaries=binaries, hiddenimports=hiddenimports,
              excludes=["tkinter", "matplotlib", "torch", "pytest", "skimage"])
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Lumen", console=False, icon=None)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Lumen", console=False,
+          icon=str(HERE / ("icon.icns" if sys.platform == "darwin" else "icon.ico")))
 coll = COLLECT(exe, a.binaries, a.datas, name="Lumen")
 if sys.platform == "darwin":
-    app = BUNDLE(coll, name="Lumen.app", bundle_identifier="com.lumen.photos",
-                 info_plist={"LSUIElement": True, "CFBundleShortVersionString": "0.1.0"})
+    app = BUNDLE(coll, name="Lumen.app", bundle_identifier="com.lumen.photos", icon=str(HERE / "icon.icns"),
+                 version=VERSION,
+                 info_plist={"LSUIElement": True, "CFBundleShortVersionString": VERSION, "CFBundleVersion": VERSION,
+                             "NSHumanReadableCopyright": "Lumen", "LSMinimumSystemVersion": "11.0"})

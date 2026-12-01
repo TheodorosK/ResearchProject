@@ -1734,7 +1734,7 @@ async function settingsPanels(settings) {
     <div class="setting"><div><strong>🎯 Your taste</strong><p class="muted">${tasteLine(settings.taste)}</p></div></div>
     <div class="setting" id="calib"><div><strong>🎚️ Your feelings ${helpQ("06-faq#taste")}</strong><p class="muted calib-line">Loading…</p></div>
       <button class="btn small" data-a="calib-reset">Reset taste calibration</button></div>
-    <p class="muted" style="font-size:13px;margin:10px 0 0">👀 Folder watching: ${esc(state.status?.watching || "—")}</p></div>`);
+    <p class="muted" style="font-size:13px;margin:10px 0 0">👀 Folder watching: ${esc(state.status?.watching || "—")}${state.status?.version ? ` · Lumen ${esc(state.status.version)}` : ""}</p></div>`);
   const drawCalib = (rows) => {
     const used = rows.filter((r) => r.approved);
     $(".calib-line", sys).textContent = used.length

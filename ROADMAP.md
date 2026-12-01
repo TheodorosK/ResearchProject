@@ -9,36 +9,36 @@ Status: ✅ done · 🟡 partly done (what exists is named) · ⬜ not started �
 
 **Plan (2026-12-01):** build the milestones that can be built and tested now, then release **0.9** as
 Mac and Windows installers for hands-on testing before the next phase. Milestone 22 (redesign)
-follows feedback on 0.9.
+follows feedback on 0.9. **0.9 status:** 17 of 24 planned milestones done, 5 partly done, 2 not started (21 and 22).
 
-| # | Milestone | Status | Already in Lumen / notes |
+| # | Milestone | Status | In Lumen 0.9 / notes |
 |---|---|---|---|
-| 1 | Query parsing, contrastive emotions, multi-signal tiers | 🟡 | Conversational clean-up keeps literal queries intact; subject + feeling slots; mean-centred EmoSet prototypes (measured: 49% → 72% on Emotion6); per-part tiering and match reasons. Missing: movement slot and modifiers, movement/framing/atmosphere tags. Fixed 45/40/15 weights not adopted: mixes are measured instead. |
-| 2 | Scale: 50k+ libraries | 🟡 | In-memory vector matrix (search in milliseconds), incremental and resumable indexing, embedded RAW previews. Missing: 50k latency benchmark, background tag phase with versioning. |
-| 3 | Tiered results UI and transparency | 🟡 | Spot on / Strong / Possible tiers, reasons on hover and in the viewer, feeling chip with photo/people/both. Missing: dismissible intent pills, tier filter toggle, match breakdown bars. |
-| 4 | Evaluation harness | 🟡 | `tools/score_searches.py` (your own searches), EmoSet/Emotion6 measurements. Missing: `tests/evals` suite, parser accuracy, NDCG, weight sweep, scale test. |
-| 5 | EXIF fusion (shutter, focal length, time) | ⬜ | Camera and lens are read; exposure and focal length are not yet. |
-| 6 | "More with this vibe" and live sliders | 🟡 | Visual "similar photos" exists. Missing: vibe signature, sliders. |
-| 7 | Personal taste calibration of emotions | 🟡 | A taste model learns from likes for best shots. Missing: per-emotion adaptation and reset. |
-| 8 | Living albums and zine sequencer | 🟡 | Smart collections fill themselves from a description. Missing: auto-sync after tagging, XMP album keyword, sequencer. |
-| 9 | Composition and colour-harmony search | 🟡 | Colour palettes and colour search exist. Missing: negative space, silhouette, reflection, leading lines, harmony tags. |
-| 10 | Decisive moment and burst culling | 🟡 | Bursts, best frame by faces (focus, eyes, smile), culling view with compare and face zoom. Missing: stacks in the grid, emotional peak, subject separation. |
-| 11 | Photographic DNA analytics | ⬜ | |
-| 12 | Visual counterpoint and diptychs | ⬜ | |
+| 1 | Query parsing, contrastive emotions, multi-signal tiers | ✅ | Conversational clean-up keeps literal queries intact; subject, feeling, movement (explicit and implied), framing, atmosphere, composition, genre and colour slots (English and Greek); mean-centred EmoSet prototypes (49% → 72% on Emotion6); Spot on needs every part to match on its own. Weights are measured rather than the fixed 45/40/15. |
+| 2 | Scale: 50k+ libraries | 🟡 | In-memory vectors, cached scores; 50k-photo benchmark 11–36 ms per search. Missing: separate background tag phase with versioning (tags are computed with the photo instead). |
+| 3 | Tiered results UI and transparency | ✅ | Tiers, intent pills with ×, tier filter, reasons and per-part match bars. |
+| 4 | Evaluation harness | ✅ | `tests/evals` (30 cases, parser 100%), `tools/run_search_eval.py` (MRR, NDCG@5, tiers, weight sweep), scale bench, Emotion6 and genre evaluations. |
+| 5 | EXIF fusion (shutter, focal length, time) | ✅ | Exposure, focal length and hour read; bounded tie-breaker only when the search asks for what they support. |
+| 6 | "More with this vibe" and live sliders | ✅ | Vibe signature (Emotion6: 52% vs 48% same emotion in top 10), vibe only / vibe and subject, live sliders. |
+| 7 | Personal taste calibration of emotions | ✅ | Approvals from feeling searches nudge each feeling, 5% each, capped at 20%; drift shown on Sources with a reset. Stored as 👍/👎 rather than a separate offsets table. |
+| 8 | Living albums and zine sequencer | 🟡 | Sequencer (smooth flow, rising, calm resolution; smoothness bars; drag; zine PDF, numbered zip). Smart collections fill themselves. Missing: auto-sync after tagging, `Lumen|Album:` keyword. |
+| 9 | Composition and colour-harmony search | ✅ | Measured on pixels: monochrome (incl. toned), high-contrast B&W, muted, vibrant, complementary, plain/open frame; zero-shot silhouette, reflection, frame within frame, leading lines, symmetry; parser and bounded boost. |
+| 10 | Decisive moment and burst culling | 🟡 | Burst stacks in the Library with badge, best frame by faces (focus, eyes, smile) and sharpness, culling view with compare and face zoom. Missing: emotional peak and subject separation scores; bursts use 2 min / 0.90 similarity rather than 3 s. |
+| 11 | Photographic DNA analytics | ✅ | Insights: signature of loved photos, feeling × movement map, blind spots with unrated good photos. |
+| 12 | Visual counterpoint and diptychs | ✅ | Counterpoint search and diptych layout. |
 | 13 | Field notes and voice memos | ❌ | Dropped (decision, 2026-12-01). |
-| 14 | Contact sheet / zine PDF, alt text | 🟡 | Web gallery and slideshow video export exist. Missing: PDF, alt text. |
-| 15 | Photo critique and recommendations | 🟡 | Sharpness and clipping are measured for best shots. Missing: tilt, shake, border checks, recommendations, critique panel. |
-| 16 | Style spectrum | ⬜ | |
-| 17 | Visual lineage | ⬜ | |
-| 18 | Visual echoes across time | ⬜ | GPS and dates are stored. |
-| 19 | Emergent photo essays | 🟡 | Memories group by time and trips. Missing: clustering by look and feeling. |
+| 14 | Contact sheet / zine PDF, alt text | ✅ | Contact sheet and zine PDFs, alt text in the viewer, captions.csv on export. |
+| 15 | Photo critique and recommendations | ✅ | Exposure, tilt (with agreement test), shake, edges; advice and preview of straightening and crops. |
+| 16 | Style spectrum | ✅ | Spectrum over ten genres; street, cinematic, fine art and landscape learned from Unsplash photographers' own labels (street top-50 precision 14% → 34% on held-out photographers). |
+| 17 | Visual lineage | ✅ | Five visual traditions (not photographers). |
+| 18 | Visual echoes across time | ✅ | GPS ≤ 50 m, ≥ 14 days, adaptive similarity bar; viewer section, Insights shelf, wipe and crossfade. Missing: compass direction (not stored). |
+| 19 | Emergent photo essays | ✅ | Clustering by look and feeling across ≥ 3 days, titled, save or sequence. |
 | 20 | Mood-to-develop XMP recipes | 💤 | Future feature, not for now (decision, 2026-12-01). |
-| 21 | RAW-vs-edit drift | ⬜ | RAW+JPEG pairs are recognised. |
-| 22 | Design system and three workspaces | ⬜ | |
-| 23 | External editor round-trip and watcher | 🟡 | Live folder watching; "open in default app". Missing: XMP-change sync, preferred editor. |
-| 24 | Offline archive mode, drive resilience | 🟡 | 512 px previews work offline. Missing: volume tracking, 1600 px previews. |
-| 25 | Static exhibition export | 🟡 | Web gallery export exists. Missing: privacy stripping, sequence/diptych sources. |
-| 26 | Help centre and manual | ⬜ | |
+| 21 | RAW-vs-edit drift | ⬜ | RAW+JPEG pairs are recognised. Next phase. |
+| 22 | Design system and three workspaces | ⬜ | After feedback on 0.9. |
+| 23 | External editor round-trip and watcher | 🟡 | Live folder watching; "open in default app". Missing: XMP-change sync, preferred editor. Next phase. |
+| 24 | Offline archive mode, drive resilience | 🟡 | 512 px previews work offline. Missing: volume tracking, 1600 px previews. Next phase. |
+| 25 | Static exhibition export | ✅ | Web gallery, privacy-safe export (lossless GPS removal or all metadata), sequence exports. |
+| 26 | Help centre and manual | ✅ | Six-chapter offline manual, searchable drawer (`?` / F1), contextual help, tests for links and examples. |
 
 ---
 

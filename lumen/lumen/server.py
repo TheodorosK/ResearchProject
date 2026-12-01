@@ -172,6 +172,9 @@ def status():
     s["folders"] = db.one("SELECT COUNT(*) n FROM folders")["n"]
     s["watching"] = watcher.state if watcher.state != "on" else f"on ({watcher.watching()} folders)"
     s["collections"] = db.one("SELECT COUNT(*) n FROM collections")["n"]
+    from . import __version__
+
+    s["version"] = __version__
     return s
 
 
