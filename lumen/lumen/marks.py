@@ -16,6 +16,7 @@ for prefix, uri in NS.items():
     ET.register_namespace(prefix, uri)
 
 FAVOURITE_KEYWORD = "Favorite"
+AUTO_PARENT = "Lumen"     # automatic tags are written as "Lumen|beach" in Lightroom's keyword hierarchy
 
 
 def _q(prefix, tag):
@@ -75,13 +76,25 @@ def write_sidecar(photo_id: int):
         return
     desc.set(_q("xmp", "Rating"), str(row["rating"] or 0))
     keywords = tags_of(photo_id) + ([FAVOURITE_KEYWORD] if row["favorite"] else [])
+    auto = [t for t in auto_keywords(photo_id) if t.lower() not in {k.lower() for k in keywords}]
     subject = desc.find(_q("dc", "subject"))
     if subject is not None:
         desc.remove(subject)
-    if keywords:
+    if keywords or auto:
         subject = ET.SubElement(desc, _q("dc", "subject"))
         bag = ET.SubElement(subject, _q("rdf", "Bag"))
-        for k in keywords:
+        for k in keywords + auto:
+            ET.SubElement(bag, _q("rdf", "li")).text = k
+    # Lightroom's keyword hierarchy: keep other apps' entries, replace ours.
+    hier = desc.find(_q("lr", "hierarchicalSubject"))
+    others = [li.text for li in hier.iter(_q("rdf", "li")) if li.text and not li.text.startswith(AUTO_PARENT + "|")] \
+        if hier is not None else []
+    if hier is not None:
+        desc.remove(hier)
+    if others or auto:
+        hier = ET.SubElement(desc, _q("lr", "hierarchicalSubject"))
+        bag = ET.SubElement(hier, _q("rdf", "Bag"))
+        for k in others + [f"{AUTO_PARENT}|{t}" for t in auto]:
             ET.SubElement(bag, _q("rdf", "li")).text = k
     tmp = path + ".lumen-tmp"
     ET.ElementTree(root).write(tmp, encoding="utf-8", xml_declaration=False)
@@ -108,10 +121,39 @@ def read_sidecar(photo_path: str):
                     rating = max(0, min(5, int(float(r))))
                 except ValueError:
                     pass
+        # Keywords Lumen itself suggested ("Lumen|beach") are not yours: don't import them as tags.
+        ours = {li.text.split("|", 1)[1].strip().lower() for h in root.iter(_q("lr", "hierarchicalSubject"))
+                for li in h.iter(_q("rdf", "li")) if li.text and li.text.startswith(AUTO_PARENT + "|")}
         keywords = [li.text.strip() for subject in root.iter(_q("dc", "subject"))
-                    for li in subject.iter(_q("rdf", "li")) if li.text and li.text.strip()]
+                    for li in subject.iter(_q("rdf", "li"))
+                    if li.text and li.text.strip() and li.text.strip().lower() not in ours]
         return rating, keywords
     return None, []
+
+
+def auto_keywords(photo_id: int):
+    """The automatic tags ('What Lumen sees') to write as keywords, if that is switched on."""
+    if db.get_setting("write_auto_keywords") != "1":
+        return []
+    from . import describe
+
+    d = describe.describe(photo_id)
+    return list(d["tags"]) if d else []
+
+
+def write_all(progress=None) -> dict:
+    """Write (or refresh) the sidecar of every indexed photo, e.g. after switching on automatic keywords."""
+    ids = [r["id"] for r in db.q("SELECT id FROM photos WHERE status='ready' ORDER BY id")]
+    written = failed = 0
+    for n, pid in enumerate(ids, 1):
+        try:
+            write_sidecar(pid)
+            written += 1
+        except OSError:
+            failed += 1          # read-only folder, unplugged drive...
+        if progress:
+            progress(n)
+    return {"written": written, "failed": failed}
 
 
 def import_sidecars(limit=500) -> int:

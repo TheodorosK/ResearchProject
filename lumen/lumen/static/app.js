@@ -1297,6 +1297,8 @@ async function settingsPanels(settings) {
       <label class="switch"><input type="checkbox" data-s="autostart" ${settings.autostart ? "checked" : ""}> <span></span></label></div>
     <div class="setting"><div><strong>Write ratings & tags to XMP sidecars</strong><p class="muted">Lightroom, Bridge, Capture One and digiKam will see your stars, favourites and tags. Lumen writes small <code>.xmp</code> files next to your photos and never touches the photos themselves.</p></div>
       <label class="switch"><input type="checkbox" data-s="write_xmp" ${settings.write_xmp ? "checked" : ""}> <span></span></label></div>
+    <div class="setting"><div><strong>Also write automatic tags as keywords</strong><p class="muted">The tags under <em>What Lumen sees</em> (beach, sunset, dog…) go into the sidecars as keywords, grouped under <em>Lumen</em> so you can tell them from your own. Needs the setting above. Lightroom reads sidecars for RAW files.</p></div>
+      <label class="switch"><input type="checkbox" data-s="write_auto_keywords" ${settings.write_auto_keywords ? "checked" : ""}> <span></span></label></div>
     <div class="setting"><div><strong>🎯 Your taste</strong><p class="muted">${tasteLine(settings.taste)}</p></div></div>
     <p class="muted" style="font-size:13px;margin:10px 0 0">👀 Folder watching: ${esc(state.status?.watching || "—")}</p></div>`);
   $$("input[data-s]", sys).forEach((inp) => (inp.onchange = async () => {

@@ -201,6 +201,7 @@ def get_settings():
         "models": [{"key": k, **{f: v[f] for f in ("label", "description")}} for k, v in config.MODELS.items()],
         "data_dir": str(config.HOME),
         "write_xmp": db.get_setting("write_xmp") == "1",
+        "write_auto_keywords": db.get_setting("write_auto_keywords") == "1",
         "device": embedder.get().device,
         "device_setting": db.get_setting("device") or "auto",
         "accelerators": [label for provider, label in embedder.ACCELERATORS if provider in _providers()],
@@ -225,6 +226,7 @@ RERANK_MAX_TOP = rerank.MAX_TOP      # (SettingsIn has a field called rerank)
 class SettingsIn(BaseModel):
     model: str | None = None
     write_xmp: bool | None = None
+    write_auto_keywords: bool | None = None       # also write automatic tags as keywords (Lumen|...)
     device: str | None = None      # auto | cpu
     autostart: bool | None = None
     rerank: bool | None = None                                    # the "closer look" at top results
@@ -235,8 +237,17 @@ class SettingsIn(BaseModel):
 
 @app.put("/api/settings")
 def put_settings(body: SettingsIn):
+    rewrite = False
     if body.write_xmp is not None:
+        rewrite = body.write_xmp and db.get_setting("write_xmp") != "1" and db.get_setting("write_auto_keywords") == "1"
         db.set_setting("write_xmp", "1" if body.write_xmp else "0")
+    if body.write_auto_keywords is not None:
+        rewrite = rewrite or body.write_auto_keywords != (db.get_setting("write_auto_keywords") == "1")
+        db.set_setting("write_auto_keywords", "1" if body.write_auto_keywords else "0")
+    if rewrite and db.get_setting("write_xmp") == "1":
+        # Bring every sidecar up to date (adds or removes the automatic keywords) in the background.
+        n = db.one("SELECT COUNT(*) n FROM photos WHERE status='ready'")["n"]
+        jobs.start("xmp", n, marks.write_all)
     if body.device in ("auto", "cpu") and body.device != (db.get_setting("device") or "auto"):
         db.set_setting("device", body.device)
         emb = embedder.get()
