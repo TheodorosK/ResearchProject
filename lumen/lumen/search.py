@@ -6,7 +6,7 @@ from datetime import datetime
 
 import numpy as np
 
-from . import colors as colour, dates, db, deep, embedder, faces, ocr, places, quality
+from . import colors as colour, dates, db, deep, embedder, faces, feelings, ocr, places, quality
 from .vectors import index
 
 # Cutoffs on a robust z-score (median/MAD of the whole library), so they hold for any model and
@@ -158,12 +158,15 @@ def understand(raw: str):
     favourites = bool(re.search(r"(?<!\w)(favou?rites?|faves?|αγαπημένες|αγαπημενες)(?!\w)", positive, re.I))
     positive = re.sub(r"(?<!\w)(?:my\s+)?(favou?rites?|faves?|αγαπημένες|αγαπημενες)(?!\w)", " ", positive, flags=re.I)
     positive = positive.replace('"', " ")
+    # "I want to find street photography that brings about melancholy?" -> "street photography melancholy"
+    positive = feelings.clean(positive)
     positive, people = people_in_query(positive)
     positive, where = places.places_in_query(positive)
     positive, when = dates.parse(positive)
     positive = _strip_filler(positive)
     label, everyone = expression_in_query(positive)
-    return {"positive": positive, "negatives": negatives, "phrases": phrases, "tags": tags, "favourites": favourites,
+    felt = [name for name, _ in feelings.found(positive)]
+    return {"feelings": felt, "positive": positive, "negatives": negatives, "phrases": phrases, "tags": tags, "favourites": favourites,
             "people": people, "places": where,
             "when": when, "expression": label, "everyone": everyone, "tone": tone_in_query(positive, negatives)}
 
@@ -285,6 +288,22 @@ def _filtered(ids, filters):
     return np.fromiter((i in allowed for i in ids), dtype=bool, count=len(ids))
 
 
+FEELING_MIX = 0.6   # share of the query given to what a named feeling looks like (measured on EmoSet, README)
+
+
+def query_vector(text: str):
+    """The image-model vector for a search. Feeling words ("melancholy", "awe", "μελαγχολία") also
+    bring in descriptions of what that feeling looks like in a photo, keeping the rest of the
+    query ("street photography") in each of them."""
+    base = embedder.embed_query(text)
+    rest, prompts = feelings.visual(text)
+    if not prompts:
+        return base
+    pv = embedder.embed_phrases([f"{rest}, {p}" if rest else p for p in prompts])
+    v = (1 - FEELING_MIX) * base + FEELING_MIX * pv
+    return v / (np.linalg.norm(v) or 1.0)
+
+
 def robust_z(scores):
     med = np.median(scores, axis=0)
     mad = np.median(np.abs(scores - med), axis=0) * 1.4826
@@ -364,7 +383,7 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
         sel = sel[np.argsort(-np.nan_to_num(taken[sel], nan=0))][:limit]
         return [{"id": int(ids[i]), "score": 1.0, "z": 9.0, "tier": "best"} for i in sel]
 
-    qv = embedder.embed_query(positive) if positive else np.zeros(mat.shape[1], dtype=np.float32)
+    qv = query_vector(positive) if positive else np.zeros(mat.shape[1], dtype=np.float32)
     if like or dislike:
         qv = refine(qv, like, dislike, ids, mat)
     if colors and not positive and not like:
@@ -396,8 +415,10 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
         bonus = bonus + _tone_bonus(ids, u["tone"])
     if u["expression"]:
         p = _expression_scores(ids, u["expression"], [x["id"] for x in people], u["everyone"])
-        # Faces that show the expression rise; photos without readable faces sink a little.
-        bonus = bonus + np.where(np.isnan(p), -0.5, EXPRESSION_WEIGHT * (np.nan_to_num(p) - 0.3))
+        # Faces that show the expression rise; photos without readable faces sink a little, unless the
+        # search is about a feeling ("I am sad"): a sad scene needs no sad face.
+        no_face = 0.0 if u["feelings"] and not people else -0.5
+        bonus = bonus + np.where(np.isnan(p), no_face, EXPRESSION_WEIGHT * (np.nan_to_num(p) - 0.3))
     if negatives:
         # Push down photos that look like what the user excluded.
         neg = np.stack([embedder.embed_query(n) for n in negatives])

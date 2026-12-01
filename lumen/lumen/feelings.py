@@ -1,0 +1,170 @@
+"""Searching by feeling: "street photography that brings about melancholy", "photos that feel hopeful".
+
+Two steps, both on the query (nothing needs re-indexing):
+
+1. `clean()` takes the conversation out of a request: "I want to find street photography photos that
+   bring about melancholy?" becomes "street photography melancholy". The image model reads every word,
+   and "I want to find" or "photos that bring about" only blur what it looks for.
+2. `visual()` turns feeling words into what that feeling tends to look like in a photograph. The image
+   model has rarely seen the word "melancholy" next to a picture, but it knows "a lone figure on an
+   empty street on a grey rainy day" and "muted, desaturated colours". Search mixes these
+   descriptions into the query, keeping whatever else was asked for ("street photography").
+"""
+import re
+
+# feeling -> (words that name it, in English and Greek; visual descriptions). Greek words match by
+# their start, so one stem covers the forms (μελαγχολ- matches μελαγχολία, μελαγχολικός, ...).
+FEELINGS = {
+    "melancholy": (
+        ["melancholy", "melancholic", "melancholia", "wistful", "lonely", "loneliness", "solitude", "solitary",
+         "forlorn", "bleak", "desolate", "longing", "μελαγχολ", "μοναξι", "μοναχικ", "θλιμμέν", "νοσταλγ"],
+        ["a melancholic, lonely and quiet scene",
+         "a solitary figure alone in an empty street on a grey rainy day",
+         "muted, desaturated colours and soft overcast light",
+         "a wistful, contemplative mood with long shadows and empty space",
+         "a pensive person lost in thought, in black and white"]),
+    "sadness": (
+        ["sad", "sadness", "sorrow", "sorrowful", "grief", "grieving", "mourning", "heartbreak", "heartbroken",
+         "unhappy", "depressed", "depressing", "gloomy", "tears", "crying", "λύπη", "λυπημέν", "θλίψη", "στενοχ",
+         "κλάμα", "κλαίει"],
+        ["a sad, sorrowful scene",
+         "a person crying or grieving, head down",
+         "a pensive, troubled face in a black and white portrait",
+         "a cemetery with old gravestones",
+         "ruins, destruction and an abandoned, desolate place"]),
+    "joy": (
+        ["joy", "joyful", "happy", "happiness", "cheerful", "glad", "delight", "delightful", "fun", "funny",
+         "amusing", "amusement", "playful", "laughter", "laughing", "χαρά", "χαρούμεν", "ευτυχ", "διασκέδ",
+         "αστεί", "γέλιο", "γελάει"],
+        ["people laughing and having fun together",
+         "a joyful, cheerful and playful moment",
+         "a colourful carnival or amusement park with a carousel and a Ferris wheel",
+         "festive Christmas decorations and twinkling lights",
+         "people in funny costumes at a fair or a parade"]),
+    "awe": (
+        ["awe", "awesome", "awe-inspiring", "wonder", "majestic", "sublime", "grand", "breathtaking", "epic",
+         "vast", "δέος", "μεγαλειώδ", "επιβλητικ", "μαγευτικ"],
+        ["a breathtaking, majestic and vast landscape",
+         "towering mountains under a dramatic sky",
+         "a tiny person dwarfed by an immense view",
+         "a sublime, awe-inspiring sight in nature"]),
+    "calm": (
+        ["calm", "peaceful", "peace", "serene", "serenity", "tranquil", "tranquility", "relaxed", "relaxing",
+         "content", "contentment", "quiet", "still", "γαλήν", "ήρεμ", "ηρεμ", "ησυχ", "χαλαρ"],
+        ["a calm, peaceful and serene scene",
+         "still water with soft gentle light",
+         "a cute animal resting peacefully",
+         "a child happily absorbed in a simple moment",
+         "flowers and gentle nature in soft light",
+         "a cosy, contented moment at home"]),
+    "excitement": (
+        ["excitement", "exciting", "excited", "thrill", "thrilling", "energetic", "energy", "adrenaline",
+         "lively", "action", "festive", "celebration", "ενθουσια", "συγκίνηση", "ζωντάν", "γιορτ", "πάρτι"],
+        ["an exciting, energetic action scene",
+         "a crowd celebrating at a lively festival or concert",
+         "fast motion, people jumping and cheering",
+         "fireworks and bright lights at a celebration"]),
+    "fear": (
+        ["fear", "scary", "scared", "frightening", "afraid", "eerie", "creepy", "spooky", "ominous", "menacing",
+         "dread", "unsettling", "horror", "tense", "tension", "φόβος", "φοβ", "τρομακτικ", "ανατριχιαστικ",
+         "απειλητικ", "ένταση"],
+        ["an eerie, scary and ominous scene",
+         "a dark, foggy place at night that feels menacing",
+         "a threatening storm or danger",
+         "a frightened person in a tense moment"]),
+    "anger": (
+        ["anger", "angry", "rage", "furious", "fury", "aggressive", "aggression", "protest", "violent",
+         "violence", "θυμός", "θυμωμέν", "οργή", "οργισμέν", "επιθετικ", "διαμαρτυρ"],
+        ["an angry person shouting",
+         "a violent, aggressive confrontation",
+         "an angry protest crowd",
+         "a furious, intense and hostile scene"]),
+    "disgust": (
+        ["disgust", "disgusting", "gross", "repulsive", "filthy", "dirty", "rotten", "revolting", "αηδ",
+         "αηδιαστικ", "βρώμικ", "σάπι"],
+        ["a disgusting, filthy and dirty place",
+         "rotten food and garbage",
+         "something repulsive and gross",
+         "a person with a disgusted face"]),
+    "love": (
+        ["love", "loving", "romance", "romantic", "tender", "tenderness", "affection", "affectionate",
+         "intimate", "intimacy", "αγάπη", "ρομαντικ", "τρυφερ", "στοργ", "ερωτευμέν"],
+        ["a tender, loving moment between two people",
+         "a couple hugging or kissing",
+         "a parent holding a child with affection",
+         "a warm, intimate and romantic scene"]),
+    "nostalgia": (
+        ["nostalgia", "nostalgic", "memories", "bygone", "vintage", "retro", "old times", "νοσταλγ",
+         "αναμνήσ", "παλι"],
+        ["a nostalgic vintage film photograph with faded colours",
+         "an old-fashioned scene from the past",
+         "warm faded tones like an old family photo"]),
+    "hope": (
+        ["hope", "hopeful", "optimistic", "optimism", "uplifting", "inspiring", "new beginning", "ελπίδα",
+         "αισιοδοξ", "ελπιδοφόρ"],
+        ["a hopeful, uplifting scene with light breaking through",
+         "sunrise light after a storm",
+         "a person looking toward a bright horizon"]),
+}
+
+# Conversation around a request: taken out before searching.
+_LEAD = re.compile(
+    r"^\s*(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:i\s*(?:'d| would)?\s*(?:want|like|wish|need)\s+to\s+"
+    r"(?:find|see|search(?:\s+for)?|look\s+for|get)|i\s*'?\s*a?m\s+looking\s+for|i\s+am\s+looking\s+for|"
+    r"(?:please\s+)?(?:find|show|give|get|search|look)(?:\s+me)?(?:\s+for)?|"
+    r"θέλω\s+να\s+(?:βρω|δω)|ψάχνω(?:\s+για)?|δείξε\s+μου|βρες\s+μου|βρες)\s+",
+    re.IGNORECASE)
+_LINKS = re.compile(
+    r"\b(?:(?:photos?|pictures?|pics?|images?|shots?|ones?)\s+)?(?:that|which|who)\s+"
+    r"(?:(?:bring|brings)\s+(?:about|out|up)|evokes?|conveys?|expresses?|expressing|captures?|show|shows|have|has|"
+    r"feel(?:s)?(?:\s+like)?|(?:make|makes)\s+(?:me|you|one)\s+feel|give\s+(?:me\s+)?(?:a\s+)?(?:sense|feeling)\s+of|"
+    r"are|is|look(?:s)?(?:\s+like)?)\b"
+    r"|\bwith\s+(?:a\s+)?(?:sense|feeling|mood|atmosphere)\s+of\b"
+    r"|\b(?:a\s+)?(?:sense|feeling)\s+of\b"
+    r"|\bφωτογραφίες\s+(?:που|με)\s+(?:βγάζουν|αποπνέουν|δείχνουν|έχουν)?\b",
+    re.IGNORECASE)
+_FILLER = re.compile(r"\b(?:photos?|pictures?|pics?|images?|shots?|some|any|of|the|a|an|me|my|i|am|i'm|im|feel|feeling|"
+                     r"φωτογραφίες|φωτογραφία|εικόνες|μου|που|με)\b", re.IGNORECASE)
+
+
+def clean(text: str) -> str:
+    """The descriptive part of a conversational request ("I want to find X that bring about Y?" -> "X Y")."""
+    t = text.strip().rstrip("?!.").strip()
+    t, lead = _LEAD.subn("", t, count=1)
+    t, links = _LINKS.subn(" ", t)
+    if not (lead or links):
+        return " ".join(text.split())            # an ordinary search: leave it exactly as typed
+    words = [w for w in t.split() if not _FILLER.fullmatch(w.strip(",.;:"))]
+    return " ".join(words) if words else " ".join(text.split())
+
+
+def _norm(w: str) -> str:
+    w = w.lower().strip(",.;:!?\"'()")
+    return re.sub(r"[ΆάΈέΉήΊίΌόΎύΏώ]", lambda m: "αεηιουω"["ΆάΈέΉήΊίΌόΎύΏώ".index(m.group(0)) // 2], w)
+
+
+_INDEX = [(feeling, [_norm(x) for x in words]) for feeling, (words, _) in FEELINGS.items()]
+
+
+def found(text: str):
+    """[(feeling, the words that named it)] for the feelings a query mentions, in order."""
+    words = [_norm(w) for w in text.split()]
+    hits = []
+    for feeling, keys in _INDEX:
+        named = [w for w in words if any((w == k) if k.isascii() else w.startswith(k) for k in keys)]
+        if named:
+            hits.append((feeling, named))
+    return hits
+
+
+def visual(text: str):
+    """(the rest of the query without feeling words, [visual descriptions]) or (text, []) when the
+    query names no feeling."""
+    hits = found(text)
+    if not hits:
+        return text, []
+    named = {w for _, ws in hits for w in ws}
+    rest = " ".join(w for w in text.split()
+                    if _norm(w) not in named and not _FILLER.fullmatch(w.strip(",.;:"))).strip(" ,")
+    prompts = [p for feeling, _ in hits for p in FEELINGS[feeling][1]]
+    return rest, prompts

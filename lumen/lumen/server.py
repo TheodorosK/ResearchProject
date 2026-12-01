@@ -686,6 +686,7 @@ def do_search(
                                    "phrases": u["phrases"], "colors": _hex_param(colors),
                                    "places": [p["label"] for p in u["places"]], "when": u["when"].label or None,
                                    "expression": expression, "tone": {-1: "dark", 1: "bright"}.get(u["tone"]),
+                                   "feelings": u["feelings"],
                                    "like": like_ids, "dislike": dislike_ids},
             "items": _with_copy_names(hydrate(hits)), "indexed": len(index), "deep": looked,
             "hidden_copies": hidden}

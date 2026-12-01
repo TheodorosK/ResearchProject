@@ -65,6 +65,16 @@ Options: `python -m lumen --port 9000 --no-browser --lan --tray`.
 | `#holidays`, `my favourites` | your own tags and favourites |
 | `beach -people`, `-"red car"` | leave things out |
 
+**Feelings.** Describe a feeling in your own words, in English or Greek: *melancholy*, *I am sad*,
+*photos that feel hopeful*, *street photography that brings about melancholy*, *μελαγχολία*. Lumen
+takes the conversation out of the request and also looks for what that feeling tends to look like
+in a photograph (for melancholy: a lone figure on an empty street on a grey day, muted colours,
+a pensive portrait), keeping the rest of what you asked for. Twelve feelings are covered: melancholy,
+sadness, joy, awe, calm, excitement, fear, anger, disgust, love, nostalgia and hope.
+Measured on EmoSet (photos labelled with the emotion they evoke, a held-out set of 1,266 photos,
+32 searches): the share of right photos among the top 25 rose from 38% to 56%. Awe improved most
+(42% → 97%); anger did not improve (41% → 40%).
+
 You can combine all of these: "Maria and Nikos at the beach in Crete summer 2019 -boats". You can
 also search **by picture** (📷 next to the search box, or drop any image onto Lumen) and **by
 colour** (🎨). If a search isn't quite right, press **👍 / 👎** on a few results and Lumen steers

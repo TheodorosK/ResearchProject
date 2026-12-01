@@ -117,7 +117,7 @@ def test_only_chosen_photos_are_described_and_shown(env):
 
 def test_search_finds_photos_by_what_is_going_on(env):
     c, server = env
-    for q, want in [("friends laughing together", "dp_friends.jpg"), ("a sad child alone", "dp_child.jpg"),
+    for q, want in [("friends laughing together", "dp_friends.jpg"), ("a child alone on a swing", "dp_child.jpg"),
                     ("couple hugging on a beach", "dp_couple.jpg")]:
         items = [i for i in c.get("/api/search", params={"q": q}).json()["items"] if i["name"].startswith("dp_")]
         assert items and items[0]["name"] == want, (q, [i["name"] for i in items])

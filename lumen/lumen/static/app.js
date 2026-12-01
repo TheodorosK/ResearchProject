@@ -567,6 +567,7 @@ async function renderSearch(view, params) {
   const colBtn = h(`<button class="chip">${I.palette} ${chosen.length ? chosen.map((c) => `<i class="swatch" style="background:#${c}"></i>`).join("") : "Colour"}</button>`);
   colBtn.onclick = () => openColourPicker(chosen, (list) => setParam("colors", list.join(",")));
   f.append(colBtn);
+  if (res.parsed.feelings?.length) f.append(h(`<span class="chip" title="Lumen also looks for what this feeling tends to look like in a photo">🎭 ${res.parsed.feelings.map(esc).join(", ")}</span>`));
   if (res.parsed.phrases?.length) f.append(h(`<span class="chip" title="Only photos with this text written in them">🔤 ${res.parsed.phrases.map((p) => `“${esc(p)}”`).join(" ")}</span>`));
   if (res.parsed.places?.length) f.append(h(`<span class="chip" title="Only photos taken here">${I.pin} ${res.parsed.places.map(esc).join(", ")}</span>`));
   if (res.parsed.when) f.append(h(`<span class="chip" title="Only photos from then">📅 ${esc(res.parsed.when)}</span>`));

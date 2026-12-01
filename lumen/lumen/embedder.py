@@ -212,6 +212,18 @@ def embed_query(text: str) -> np.ndarray:
     return _cached_query(get().key, " ".join(text.split()))
 
 
+@functools.lru_cache(maxsize=256)
+def _cached_phrases(model_key: str, texts: tuple) -> np.ndarray:
+    v = _normalize(get(model_key).embed_texts(list(texts)).mean(0))
+    v.setflags(write=False)
+    return v
+
+
+def embed_phrases(texts) -> np.ndarray:
+    """One normalized vector for several descriptive phrases, used as written (no caption templates)."""
+    return _cached_phrases(get().key, tuple(" ".join(t.split()) for t in texts))
+
+
 def embed_queries(texts) -> np.ndarray:
     return np.stack([embed_query(t) for t in texts])
 
