@@ -60,7 +60,11 @@ def main():
     # Reuse models Lumen already downloaded, so the base model isn't fetched twice.
     real, link = Path("~/.lumen/models").expanduser(), HOME / "models"
     if real.exists() and not link.exists():
-        link.symlink_to(real, target_is_directory=True)
+        try:
+            link.symlink_to(real, target_is_directory=True)
+        except OSError:
+            # Windows allows links only with Developer Mode or admin rights: use the folder itself.
+            config.MODEL_DIR = real
     db.init()
 
     def thumb(p, size=170):
