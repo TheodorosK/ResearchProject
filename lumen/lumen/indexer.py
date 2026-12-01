@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import config, db, embedder, faces, marks, ocr, pets, places, quality
+from . import config, db, embedder, faces, marks, ocr, pets, places, quality, raw
 from .vectors import index
 
 try:  # iPhone photos
@@ -119,8 +119,23 @@ def dhash(im: Image.Image) -> int:
     return int.from_bytes(np.packbits(a[:, 1:] > a[:, :-1]).tobytes(), "big", signed=True)
 
 
+def _header_meta(path):
+    """(taken_at, camera, lens) without decoding the picture."""
+    if raw.is_raw(path):
+        m = raw.metadata(path)
+        return m["taken_at"], m["camera"], m["lens"]
+    with Image.open(path) as orig:
+        taken, camera, _, _ = _read_meta(orig)
+        return taken, camera, _read_lens(orig)
+
+
 def _open_original(path):
     """Decode an original, oriented and RGB, at roughly the size the face detector wants."""
+    if raw.is_raw(path):
+        m = raw.metadata(path)
+        im = raw.open_image(path, m)
+        im.thumbnail((faces.DETECT_SIZE, faces.DETECT_SIZE))
+        return im, {k: m[k] for k in ("taken_at", "camera", "lat", "lon", "lens")}
     with Image.open(path) as im:
         taken, camera, lat, lon = _read_meta(im)
         lens = _read_lens(im)
@@ -276,12 +291,12 @@ def _catch_up(row):
         if row["meta_v"] < 2 or want_faces:
             im, meta = _open_original(row["path"])
             meta["faces"] = faces.engine.detect(im) if want_faces else None
-        if row["meta_v"] < 7 and "lens" not in meta:
-            with Image.open(row["path"]) as orig:  # header only: no decoding
-                meta["lens"] = _read_lens(orig)
-        if row["meta_v"] < 5 and "taken_at" not in meta:
-            with Image.open(row["path"]) as orig:  # header only: no decoding
-                meta["taken_at"], meta["camera"], _, _ = _read_meta(orig)
+        if (row["meta_v"] < 7 and "lens" not in meta) or (row["meta_v"] < 5 and "taken_at" not in meta):
+            taken, camera, lens = _header_meta(row["path"])      # header only: no decoding
+            meta.setdefault("lens", lens)
+            if row["meta_v"] < 5:
+                meta.setdefault("taken_at", taken)
+                meta.setdefault("camera", camera)
         prev = preview_path(pid)
         if prev.exists():
             with Image.open(prev) as p:

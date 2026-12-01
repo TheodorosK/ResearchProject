@@ -13,3 +13,5 @@ python-multipart>=0.0.9
 watchdog>=4.0
 segno>=1.6
 requests>=2.28
+rawpy>=0.21                # camera RAW files (CR2, CR3, NEF, ARW, DNG, ...)
+exifread>=3.0              # metadata from RAW files

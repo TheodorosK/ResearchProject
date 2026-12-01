@@ -210,6 +210,10 @@ Keyboard: `/` search · `←` `→` browse · `Space` pause a slideshow · `Esc`
 - Libraries indexed by an older version get a quick catch-up pass rather than a full re-index.
 - **Formats:**
   - photos: JPEG, PNG, WebP, HEIC/HEIF (iPhone), AVIF, TIFF, BMP, GIF;
+  - camera RAW: CR2, CR3, NEF, ARW, DNG, RAF, ORF, RW2, PEF and more, through the full-size
+    preview the camera embeds (or the developed RAW if there is none). RAW+JPEG pairs are
+    recognised as copies: search shows one, *Tidy up* keeps the RAW, and the `.xmp` sidecar is
+    the RAW's;
   - videos: MP4, MOV, M4V, 3GP, WebM, MKV, AVI, MTS.
 
   Browsers play H.264/HEVC/VP9. Other formats open in your video player.

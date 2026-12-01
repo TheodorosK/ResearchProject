@@ -61,11 +61,26 @@ EMPTY_XMP = """<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://ww
 </rdf:RDF></x:xmpmeta>"""
 
 
+def _has_raw_sibling(path: str) -> bool:
+    from . import raw
+
+    if raw.is_raw(path):
+        return False
+    stem = os.path.splitext(os.path.basename(path))[0].lower()
+    folder = os.path.dirname(path)
+    try:
+        return any(os.path.splitext(n)[0].lower() == stem and raw.is_raw(n) for n in os.listdir(folder))
+    except OSError:
+        return False
+
+
 def write_sidecar(photo_id: int):
     """Write rating and keywords into the photo's XMP sidecar, keeping anything else already in it."""
     row = db.one("SELECT path, rating, favorite FROM photos WHERE id=?", (photo_id,))
     if not row:
         return
+    if _has_raw_sibling(row["path"]):
+        return  # IMG_0001.JPG next to IMG_0001.CR2: the sidecar IMG_0001.xmp belongs to the RAW
     path = sidecar_path(row["path"])
     try:
         root = ET.parse(path).getroot() if os.path.exists(path) else ET.fromstring(EMPTY_XMP)

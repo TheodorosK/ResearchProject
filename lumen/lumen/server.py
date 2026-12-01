@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import autostart, config, db, deep, describe, duplicates, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, rerank, search, taste
+from . import autostart, config, db, deep, describe, duplicates, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, taste
 from .indexer import delete_photos, preview_path, switch_model, watcher, worker
 from .vectors import index
 
@@ -561,12 +561,15 @@ def photo_original(photo_id: int):
         raise HTTPException(410, "The original file has moved or been deleted")
     if r["kind"] == "video" or os.path.splitext(path)[1].lower() in BROWSER_FRIENDLY:
         return FileResponse(path, headers={"Cache-Control": "private, max-age=3600"})
-    # HEIC/TIFF: browsers can't show these, so convert on the fly.
-    with Image.open(path) as im:
-        im = ImageOps.exif_transpose(im).convert("RGB")
-        im.thumbnail((2560, 2560))
-        buf = io.BytesIO()
-        im.save(buf, "JPEG", quality=90)
+    # HEIC/TIFF/RAW: browsers can't show these, so convert on the fly.
+    if raw.is_raw(path):
+        im = raw.open_image(path, raw.metadata(path))
+    else:
+        with Image.open(path) as src:
+            im = ImageOps.exif_transpose(src).convert("RGB")
+    im.thumbnail((2560, 2560))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=90)
     return Response(buf.getvalue(), media_type="image/jpeg")
 
 

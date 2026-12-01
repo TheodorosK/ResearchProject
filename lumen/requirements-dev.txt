@@ -3,3 +3,4 @@ pytest>=8
 httpx>=0.27
 scikit-image>=0.22
 pystray>=0.19  # optional: tray icon for the desktop app
+pidng>=4.0                 # writes the DNG files the RAW tests use

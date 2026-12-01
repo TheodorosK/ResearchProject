@@ -27,6 +27,10 @@ SKIP_DIRS = {"@eaDir", "$RECYCLE.BIN", "System Volume Information", "#recycle"}
 SKIP_DIR_SUFFIXES = (".lrdata",)                  # Lightroom previews and smart previews
 
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v", ".3gp", ".webm", ".mkv", ".avi", ".mts", ".m2ts"}
+from . import raw as _raw  # noqa: E402
+
+if _raw.AVAILABLE:                      # camera RAW files, read through their embedded preview
+    IMAGE_EXTENSIONS = IMAGE_EXTENSIONS | _raw.EXTENSIONS
 MEDIA_EXTENSIONS = IMAGE_EXTENSIONS | VIDEO_EXTENSIONS
 VIDEO_SAMPLE_SECONDS = 5     # one frame every this many seconds...
 VIDEO_MAX_FRAMES = 12        # ...but no more than this many per video
