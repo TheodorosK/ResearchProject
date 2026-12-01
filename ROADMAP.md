@@ -40,6 +40,31 @@ follows feedback on 0.9. **0.9 status:** 17 of 24 planned milestones done, 5 par
 | 25 | Static exhibition export | ✅ | Web gallery, privacy-safe export (lossless GPS removal or all metadata), sequence exports. |
 | 26 | Help centre and manual | ✅ | Six-chapter offline manual, searchable drawer (`?` / F1), contextual help, tests for links and examples. |
 
+### Genre evaluation (Unsplash Lite, 2026-12-01)
+
+**Data.** 24,291 photos from Unsplash Lite (Unsplash licence) by several thousand photographers.
+Labels are human: a photographer's own keyword, or a user collection title (`tools/build_genre_set.py`).
+**Method.** Photographers are split in two by a hash of their username; prototypes (mean of positives
+minus mean of all) are learned on one half and scored on the other, so no test photographer is seen
+in training (`tools/genre_eval.py`). Unlabelled photos count as wrong, so precision is a lower bound.
+The Large model was evaluated on a 13,420-photo subset (all labelled photos plus 5,000 others).
+
+| Genre | Model | Text query AP / P@50 | Prototype AP / P@50 | Shipped mix AP / P@50 |
+|---|---|---|---|---|
+| Street | Base | 0.110 / 0.14 | 0.184 / 0.28 | 0.183 / 0.34 (0.75) |
+| Street | Large | 0.261 / 0.48 | 0.318 / 0.50 | 0.328 / 0.50 (0.75) |
+| Cinematic | Base | 0.024 / 0.04 | 0.045 / 0.08 | 0.038 / 0.08 (0.75) |
+| Cinematic | Large | 0.053 / 0.10 | 0.064 / 0.14 | 0.069 / 0.14 (0.75) |
+| Fine art | Base | 0.037 / 0.14 | 0.183 / 0.32 | 0.133 / 0.28 (0.50) |
+| Fine art | Large | 0.060 / 0.18 | 0.324 / 0.44 | 0.234 / 0.36 (0.50) |
+| Landscape | Base | 0.550 / 0.72 | 0.561 / 0.74 | ≈0.56 / 0.74 (0.50) |
+| Landscape | Large | 0.763 / 0.84 | 0.786 / 0.90 | 0.784 / 0.86 (0.50) |
+
+**Biases.** The prototypes learn the Unsplash community's idea of each genre: street leans to moody
+night-city scenes, cinematic to lone silhouettes at dusk, fine art to floral still lifes. Fine art is
+therefore mixed at 0.5 rather than 0.75, trading some measured precision for less "flowers". Cinematic
+remains weak with both models; it is more a grade than a subject.
+
 ---
 
 # Master Engineering Specification: Lumen Intelligent Search, Scaling & Curation Engine (Milestones 1–16)
