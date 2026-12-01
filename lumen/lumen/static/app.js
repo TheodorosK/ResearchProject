@@ -1291,6 +1291,38 @@ function partBars(parts) {
   }).join("")}</div>`;
 }
 
+// The critique panel in the viewer: status pills, advice, and a preview of a suggested crop or
+// straightening drawn over the photo.
+async function loadCritique(det, it) {
+  const body = $(".crit-body", det);
+  let r;
+  try { r = await api(`/api/photos/${it.id}/critique`); } catch (e) { body.textContent = e.message; return; }
+  const icon = { good: "✓", check: "•", fix: "⚠" };
+  const label = { exposure: "Exposure", alignment: "Alignment", sharpness: "Sharpness", edges: "Edges" };
+  body.classList.toggle("muted", false);
+  const bad = r.checks.filter((c) => c.status !== "good");
+  body.innerHTML = `<div class="crit-pills">${r.checks.map((c) => `<span class="crit-pill ${c.status}">${icon[c.status]} ${label[c.check]}</span>`).join("")}</div>
+    ${bad.map((c, k) => `<div class="crit-card ${c.status}"><strong>${label[c.check]}</strong> ${esc(c.text)}${c.advice ? `<br><span class="muted">${esc(c.advice)}</span>` : ""}
+      ${c.edit ? `<br><button class="link" data-preview="${k}">Preview on the photo</button>` : ""}</div>`).join("") || '<p class="muted" style="margin:6px 0 0">Nothing to fix.</p>'}`;
+  $$("[data-preview]", body).forEach((b) => (b.onclick = () => previewEdit(bad[Number(b.dataset.preview)].edit, b)));
+}
+
+function previewEdit(edit, button) {
+  const stage = $("#lightbox .lb-stage");
+  const img = stage && $("img", stage);
+  if (!img) return;
+  const on = !stage.classList.contains("previewing");
+  stage.classList.toggle("previewing", on);
+  $$(".crop-guide", stage).forEach((g) => g.parentNode.removeChild(g));
+  img.style.transform = "";
+  if (on && edit.straighten) img.style.transform = `rotate(${edit.straighten}deg) scale(${1 + Math.abs(edit.straighten) / 30})`;
+  if (on && edit.crop) {
+    const [x, y, w, hh] = edit.crop, r = img.getBoundingClientRect(), st = stage.getBoundingClientRect();
+    stage.append(h(`<div class="crop-guide" style="left:${r.left - st.left + x * r.width}px;top:${r.top - st.top + y * r.height}px;width:${w * r.width}px;height:${hh * r.height}px"></div>`));
+  }
+  button.textContent = on ? "Hide the preview" : "Preview on the photo";
+}
+
 function openLightbox(items, idx) {
   lb.items = items;
   lb.idx = idx;
@@ -1358,6 +1390,7 @@ async function drawLightbox() {
       ${d.quality != null ? `<dt>⭐</dt><dd>${d.quality >= 90 ? "One of your best shots · " : d.quality >= 70 ? "Looks great · " : ""}<span class="muted">Quality ${d.quality}/100</span></dd>` : ""}
       ${it.tier ? `<dt>🎯</dt><dd>${{ best: "Spot-on match", good: "Strong match", maybe: "Possible match" }[it.tier]}${it.reasons?.length ? `<div class="reasons">${it.reasons.map((r) => `<span class="chip small">${esc(r)}</span>`).join("")}</div>` : ""}</dd>` : ""}
     </dl>
+    ${it.kind !== "video" ? `<details class="critique"><summary><h4 style="display:inline">Critique & edit suggestions</h4></summary><div class="crit-body muted">Looking…</div></details>` : ""}
     ${it.parts ? `<div><h4>Why it matched</h4>${partBars(it.parts)}</div>` : ""}
     ${d.style?.length ? `<div><h4>Style</h4><div class="spectrum">${d.style.map((x) => `<span style="flex:${x.percent}" title="${esc(x.name)} ${x.percent}%"></span>`).join("")}</div><p class="muted spectrum-legend">${d.style.map((x) => `${esc(x.name)} ${x.percent}%`).join(" · ")}</p>${d.lineage?.length ? `<div class="chips">${d.lineage.map((x) => `<span class="chip small" title="Visual tradition">◐ ${esc(x.name)}</span>`).join("")}</div>` : ""}</div>` : ""}
     ${d.lumen_tags?.length ? `<div><h4>Lumen sees <span class="muted" style="font-weight:400">(automatic, kept apart from your tags)</span></h4><div class="chips">${d.lumen_tags.map((t) => `<span class="chip small lumen-tag">${esc(t)}</span>`).join("")}</div></div>` : ""}
@@ -2345,3 +2378,12 @@ window.addEventListener("drop", (e) => {
 window.addEventListener("hashchange", route);
 applyTheme(store.get("theme", null));
 refreshStatus().then(route);
+
+// Load a photo's critique the first time its panel is opened.
+document.addEventListener("toggle", (e) => {
+  const det = e.target;
+  if (!(det instanceof HTMLDetailsElement) || !det.classList.contains("critique") || !det.open || det.dataset.loaded) return;
+  det.dataset.loaded = "1";
+  const it = lb.items[lb.idx];
+  if (it) loadCritique(det, it);
+}, true);

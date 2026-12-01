@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, signals, taste, exif, vibe
+from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, signals, taste, exif, vibe, critique
 from .indexer import delete_photos, preview_path, switch_model, watcher, worker
 from .vectors import index
 
@@ -641,6 +641,16 @@ def photo_vibe(photo_id: int, mode: str = "vibe_only", limit: int = Query(60, le
     if mode not in ("vibe_only", "vibe_and_subject"):
         raise HTTPException(400, "mode must be vibe_only or vibe_and_subject")
     return hydrate(vibe.similar_vibe(photo_id, mode, limit))
+
+
+@app.get("/api/photos/{photo_id}/critique")
+def photo_critique(photo_id: int):
+    """Exposure, alignment, sharpness and edge checks, each with a concrete fix where there is one."""
+    photo_or_404(photo_id)
+    result = critique.of_photo(photo_id)
+    if result is None:
+        raise HTTPException(409, "This photo has no preview yet")
+    return {"checks": result}
 
 
 @app.get("/api/photos/{photo_id}/counterpoint")
