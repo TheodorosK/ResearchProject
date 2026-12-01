@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, signals, taste, exif, vibe, critique, insights, zine, export
+from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, signals, taste, exif, vibe, critique, insights, zine, export, echoes
 from .indexer import delete_photos, preview_path, switch_model, watcher, worker
 from .vectors import index
 
@@ -531,6 +531,7 @@ def photo_detail(photo_id: int):
         "text": ocr.text_of(photo_id),
         "seen": describe.describe(photo_id),
         "alt": export.alt_text(photo_id),
+        "echoes": len(echoes.of_photo(photo_id)),
         "deep": deep.get(photo_id),
         "style": signals.spectrum(photo_id),
         "lineage": signals.lineage(photo_id),
@@ -1151,6 +1152,20 @@ def export_zine(body: ExportIn):
     data = export.zine_pdf(body.photo_ids[:200], body.title, body.captions)
     return Response(data, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{_safe_name(body.title, "zine")}.pdf"'})
+
+
+@app.get("/api/echoes")
+def list_echoes():
+    """The same spots photographed again weeks, seasons or years apart."""
+    return [{**s, "photos": hydrate(s["photo_ids"])} for s in echoes.series()]
+
+
+@app.get("/api/photos/{photo_id}/echoes")
+def photo_echoes(photo_id: int):
+    photo_or_404(photo_id)
+    found = echoes.of_photo(photo_id)
+    items = {i["id"]: i for i in hydrate([e["id"] for e in found])}
+    return [{**items[e["id"]], "echo": e} for e in found if e["id"] in items]
 
 
 @app.get("/api/photos/{photo_id}/alt")

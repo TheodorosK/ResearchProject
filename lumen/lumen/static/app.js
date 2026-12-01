@@ -806,6 +806,48 @@ function openDiptych(a, b) {
   draw();
 }
 
+// Before/after wipe between two photos of the same spot: drag the handle, or crossfade.
+function openWipe(a, b) {
+  const [old, now] = (a.taken_at || 0) <= (b.taken_at || 0) ? [a, b] : [b, a];
+  const when = (p) => (p.taken_at ? new Date(p.taken_at * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "");
+  const el = h(`<div class="diptych wipe" role="dialog" aria-label="Compare across time">
+    <div class="dp-tools"><strong>Echoes across time</strong><span class="muted">${esc(when(old))} → ${esc(when(now))}</span>
+      <span class="seg"><button type="button" data-m="wipe" class="active">Wipe</button><button type="button" data-m="fade">Crossfade</button></span>
+      <button class="icon-btn" data-a="close" aria-label="Close">${I.close}</button></div>
+    <div class="dp-stage"><div class="wipe-box"><img class="w-old" src="/api/photos/${old.id}/original" alt="${esc(old.name)}"><img class="w-new" src="/api/photos/${now.id}/original" alt="${esc(now.name)}"><div class="w-handle"></div></div>
+    <input type="range" class="w-range" min="0" max="100" value="50" aria-label="Before and after"></div></div>`);
+  let mode = "wipe";
+  const top = $(".w-new", el), handle = $(".w-handle", el), range = $(".w-range", el);
+  const draw = () => {
+    const v = Number(range.value);
+    top.style.clipPath = mode === "wipe" ? `inset(0 0 0 ${v}%)` : "none";
+    top.style.opacity = mode === "fade" ? v / 100 : 1;
+    handle.style.left = `${v}%`;
+    handle.hidden = mode !== "wipe";
+  };
+  range.oninput = draw;
+  const box = $(".wipe-box", el);
+  box.onpointermove = (e) => { if (mode === "wipe" && e.buttons) { const r = box.getBoundingClientRect(); range.value = ((e.clientX - r.left) / r.width) * 100; draw(); } };
+  const close = () => { el.remove(); document.removeEventListener("keydown", onKey, true); };
+  const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+  document.addEventListener("keydown", onKey, true);
+  el.onclick = (e) => {
+    const m = e.target.closest("[data-m]")?.dataset.m;
+    if (m) { mode = m; $$("[data-m]", el).forEach((x) => x.classList.toggle("active", x.dataset.m === m)); draw(); }
+    if (e.target.closest("[data-a=close]")) close();
+  };
+  document.body.append(el);
+  draw();
+}
+
+async function loadEchoThumbs(box) {
+  const id = Number(box.dataset.echoes);
+  const items = await api(`/api/photos/${id}/echoes`).catch(() => []);
+  const me = lb.items[lb.idx];
+  box.innerHTML = items.map((p, k) => `<button class="echo-thumb" data-k="${k}" title="${esc(p.echo.days)} days apart, ${esc(p.echo.meters)} m away"><img src="${previewUrl(p.id)}" alt=""><span>${p.taken_at ? new Date(p.taken_at * 1000).getFullYear() : ""}</span></button>`).join("");
+  $$(".echo-thumb", box).forEach((b) => (b.onclick = () => openWipe(me, items[Number(b.dataset.k)])));
+}
+
 async function renderSimilar(view, id) {
   const [items, photo] = await Promise.all([api(`/api/photos/${id}/similar?limit=120`), api(`/api/photos/${id}`)]);
   const head = h(`<div class="page-head fade-in"><div style="display:flex;gap:16px;align-items:center">
@@ -1014,6 +1056,17 @@ async function renderInsights(view) {
   for (const b of d.blind_spots) {
     const sec = h(`<section class="section fade-in"><div class="section-head"><h2>Blind spot: ${esc(b.name)}</h2><span class="muted">${b.share_loved}% of the photos you love, ${b.share_all}% of your library. Good photos from there you haven't rated:</span></div></section>`);
     sec.append(new JGrid(b.photos, { onOpen: (i) => openLightbox(b.photos, i) }).el);
+    view.append(sec);
+  }
+  const echoSeries = await api("/api/echoes").catch(() => []);
+  if (echoSeries.length) {
+    const sec = h(`<section class="section fade-in"><div class="section-head"><h2>Visual echoes across time</h2><span class="muted">The same spots, photographed again in another season or year</span></div><div class="essays"></div></section>`);
+    for (const s of echoSeries.slice(0, 12)) {
+      const card = h(`<div class="essay"><div class="essay-strip">${s.photos.map((p) => `<img src="${previewUrl(p.id)}" alt="">`).join("")}</div>
+        <div class="essay-foot"><strong>${esc(s.from || "")} → ${esc(s.to || "")}</strong><span class="muted">${plural(s.photos.length, "photo")}</span><button class="btn small" data-a="cmp">Compare</button></div></div>`);
+      $("[data-a=cmp]", card).onclick = () => openWipe(s.photos[0], s.photos[s.photos.length - 1]);
+      $(".essays", sec).append(card);
+    }
     view.append(sec);
   }
   const shelf = h(`<section class="section fade-in"><div class="section-head"><h2>Hidden photo essays</h2><span class="muted">Photos from different days that share a look and a feeling</span></div><div class="essays"></div></section>`);
@@ -1534,6 +1587,7 @@ async function drawLightbox() {
       ${it.tier ? `<dt>🎯</dt><dd>${{ best: "Spot-on match", good: "Strong match", maybe: "Possible match" }[it.tier]}${it.reasons?.length ? `<div class="reasons">${it.reasons.map((r) => `<span class="chip small">${esc(r)}</span>`).join("")}</div>` : ""}</dd>` : ""}
     </dl>
     ${it.kind !== "video" ? `<details class="critique"><summary><h4 style="display:inline">Critique & edit suggestions</h4></summary><div class="crit-body muted">Looking…</div></details>` : ""}
+    ${d.echoes ? `<div class="lb-echoes"><h4>Echoes across time (${d.echoes})</h4><p class="muted" style="margin:0 0 6px">The same spot, photographed again on another day. Click one to compare.</p><div class="echo-thumbs" data-echoes="${it.id}"></div></div>` : ""}
     ${it.parts ? `<div><h4>Why it matched</h4>${partBars(it.parts)}</div>` : ""}
     ${d.style?.length ? `<div><h4>Style</h4><div class="spectrum">${d.style.map((x) => `<span style="flex:${x.percent}" title="${esc(x.name)} ${x.percent}%"></span>`).join("")}</div><p class="muted spectrum-legend">${d.style.map((x) => `${esc(x.name)} ${x.percent}%`).join(" · ")}</p>${d.lineage?.length ? `<div class="chips">${d.lineage.map((x) => `<span class="chip small" title="Visual tradition">◐ ${esc(x.name)}</span>`).join("")}</div>` : ""}</div>` : ""}
     ${d.lumen_tags?.length ? `<div><h4>Lumen sees <span class="muted" style="font-weight:400">(automatic, kept apart from your tags)</span></h4><div class="chips">${d.lumen_tags.map((t) => `<span class="chip small lumen-tag">${esc(t)}</span>`).join("")}</div></div>` : ""}
@@ -2538,3 +2592,9 @@ document.addEventListener("click", (e) => {
   const text = b.closest("div").querySelector(".lb-caption")?.textContent || "";
   navigator.clipboard?.writeText(text).then(() => toast("Alt text copied"), () => toast("Couldn't copy"));
 });
+
+// Fill the echoes strip whenever the viewer shows a photo that has some.
+new MutationObserver(() => {
+  const box = document.querySelector("[data-echoes]:not([data-loaded])");
+  if (box) { box.dataset.loaded = "1"; loadEchoThumbs(box); }
+}).observe(document.body, { childList: true, subtree: true });
