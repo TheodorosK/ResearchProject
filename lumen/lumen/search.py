@@ -6,7 +6,7 @@ from datetime import datetime
 
 import numpy as np
 
-from . import colors as colour, dates, db, deep, embedder, faces, feelings, intent, ocr, places, quality, signals
+from . import colors as colour, dates, db, deep, embedder, exif, faces, feelings, intent, ocr, places, quality, signals
 from .vectors import index
 
 # Cutoffs on a robust z-score (median/MAD of the whole library), so they hold for any model and
@@ -506,6 +506,10 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
     for fam, lab, w in _slot_labels(u.get("slots")):
         z = slot_z[(fam, lab)] = np.nan_to_num(signals.z_for(ids, fam, lab))
         bonus = bonus + w * np.clip(z, 0, 3)
+    # Camera settings that back up what was asked for (long exposure for motion blur, ...): a tie-breaker.
+    cam, cam_flags = exif.bonus(ids, _slot_labels(u.get("slots")), u["feelings"])
+    if cam is not None:
+        bonus = bonus + cam
     if negatives:
         # Push down photos that look like what the user excluded.
         neg = np.stack([embedder.embed_query(n) for n in negatives])
@@ -515,11 +519,11 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
     for h in hits:
         if h["id"] in moments:
             h["t"] = moments[h["id"]]
-    _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits if positive else {}, slot_z)
+    _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits if positive else {}, slot_z, cam_flags)
     return hits
 
 
-def _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits, slot_z=None):
+def _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits, slot_z=None, cam_flags=frozenset()):
     """Give each result its reasons ("Looks like street photography", "Strongly melancholic", "In Crete"),
     and keep "Spot on" for results where the subject and the feeling both match on their own."""
     if not hits:
@@ -535,6 +539,11 @@ def _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits, slot_z=
             subject = robust_z(mat @ embedder.embed_query(rest))
     felt_words = " and ".join(feelings.ADJECTIVES[f] for f in u["feelings"])
     motion = {lab: _motion_z(ids, lab) for lab in ("still", "dynamic")} if (slot_z or felt) else {}
+    cam = {}
+    if cam_flags and hits:
+        hid = [h["id"] for h in hits]
+        cam = {r["id"]: r for r in db.q(f"SELECT id, exposure, fnumber, iso, focal35, taken_at, date_source FROM photos "
+                                         f"WHERE id IN ({','.join('?' * len(hid))})", hid)}
     fixed = ([f"With {p['name']}" for p in u["people"]] + [f"In {pl['label']}" for pl in u["places"]]
              + ([u["when"].label] if u["when"] and u["when"].label else []))
     for h in hits:
@@ -554,6 +563,11 @@ def _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits, slot_z=
         for (fam, lab), zz in (slot_z or {}).items():
             if k is not None and zz[k] >= REASON_SOME:
                 reasons.append(signals.WORDS[lab][0].upper() + signals.WORDS[lab][1:])
+        r = cam.get(h["id"])
+        if r is not None:
+            for f in exif.flags_of(r):
+                if f in cam_flags:
+                    reasons.append(f"{exif.FLAGS[f]}" + (f" ({exif.describe(r)})" if f != "late_night" and exif.describe(r) else ""))
         # Component scores, for the breakdown in the viewer and the sliders on the results page.
         if k is not None and (zs is not None or zf is not None or slot_z or felt):
             parts = {"subject": zs, "feeling": zf}

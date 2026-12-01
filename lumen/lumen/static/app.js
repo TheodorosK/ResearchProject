@@ -1289,6 +1289,7 @@ async function drawLightbox() {
       <dt>📁</dt><dd>${esc(d.folder)}</dd>
       ${d.lat != null ? `<dt>📍</dt><dd><a href="#/map?photo=${d.id}">${esc(d.place || `${d.lat.toFixed(4)}, ${d.lon.toFixed(4)}`)} · View on map</a></dd>` : ""}
       ${d.kind === "video" ? `<dt>🎬</dt><dd>Video · ${fmtClock(d.duration)}${it.t != null ? ` · best moment at ${fmtClock(it.t)}` : ""}</dd>` : ""}
+      ${d.settings || d.lens ? `<dt>📷</dt><dd>${[d.settings, d.lens].filter(Boolean).map(esc).join(" · ")}</dd>` : ""}
       ${d.size ? `<dt>💾</dt><dd>${d.size >= 1048576 ? (d.size / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(d.size / 1024)) + " KB"}</dd>` : ""}
       ${d.quality != null ? `<dt>⭐</dt><dd>${d.quality >= 90 ? "One of your best shots · " : d.quality >= 70 ? "Looks great · " : ""}<span class="muted">Quality ${d.quality}/100</span></dd>` : ""}
       ${it.tier ? `<dt>🎯</dt><dd>${{ best: "Spot-on match", good: "Strong match", maybe: "Possible match" }[it.tier]}${it.reasons?.length ? `<div class="reasons">${it.reasons.map((r) => `<span class="chip small">${esc(r)}</span>`).join("")}</div>` : ""}</dd>` : ""}

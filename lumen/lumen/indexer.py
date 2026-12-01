@@ -92,6 +92,29 @@ def _read_lens(im: Image.Image):
     return lens or None
 
 
+TAG_EXPOSURE, TAG_FNUMBER, TAG_ISO, TAG_FOCAL, TAG_FOCAL35 = 0x829A, 0x829D, 0x8827, 0x920A, 0xA405
+
+
+def _num(v):
+    try:
+        v = v[0] if isinstance(v, (tuple, list)) else v
+        f = float(v)
+        return f if f > 0 and f == f else None
+    except (TypeError, ValueError, ZeroDivisionError):
+        return None
+
+
+def _read_exposure(im: Image.Image):
+    """{exposure (s), fnumber, iso, focal35 (mm)} from EXIF, each None when missing."""
+    try:
+        ifd = im.getexif().get_ifd(EXIF_IFD)
+    except Exception:
+        return {"exposure": None, "fnumber": None, "iso": None, "focal35": None}
+    iso = _num(ifd.get(TAG_ISO))
+    return {"exposure": _num(ifd.get(TAG_EXPOSURE)), "fnumber": _num(ifd.get(TAG_FNUMBER)),
+            "iso": int(iso) if iso else None, "focal35": _num(ifd.get(TAG_FOCAL35)) or _num(ifd.get(TAG_FOCAL))}
+
+
 def trim_frame(im: Image.Image) -> Image.Image:
     """The photo inside a plain border (the white or black frames added for Instagram and prints),
     so a framed copy is analysed like the original. Returns the image unchanged if there's no frame."""
@@ -120,13 +143,13 @@ def dhash(im: Image.Image) -> int:
 
 
 def _header_meta(path):
-    """(taken_at, camera, lens) without decoding the picture."""
+    """(taken_at, camera, lens, exposure settings) without decoding the picture."""
     if raw.is_raw(path):
         m = raw.metadata(path)
-        return m["taken_at"], m["camera"], m["lens"]
+        return m["taken_at"], m["camera"], m["lens"], {k: m[k] for k in ("exposure", "fnumber", "iso", "focal35")}
     with Image.open(path) as orig:
         taken, camera, _, _ = _read_meta(orig)
-        return taken, camera, _read_lens(orig)
+        return taken, camera, _read_lens(orig), _read_exposure(orig)
 
 
 def _open_original(path):
@@ -135,16 +158,17 @@ def _open_original(path):
         m = raw.metadata(path)
         im = raw.open_image(path, m)
         im.thumbnail((faces.DETECT_SIZE, faces.DETECT_SIZE))
-        return im, {k: m[k] for k in ("taken_at", "camera", "lat", "lon", "lens")}
+        return im, {k: m[k] for k in ("taken_at", "camera", "lat", "lon", "lens", "exposure", "fnumber", "iso", "focal35")}
     with Image.open(path) as im:
         taken, camera, lat, lon = _read_meta(im)
         lens = _read_lens(im)
+        exposure = _read_exposure(im)
         im.draft("RGB", (faces.DETECT_SIZE, faces.DETECT_SIZE))  # fast JPEG decode
         im = ImageOps.exif_transpose(im)
         if getattr(im, "n_frames", 1) > 1:
             im.seek(0)
         im = im.convert("RGB")
-    return im, {"taken_at": taken, "camera": camera, "lat": lat, "lon": lon, "lens": lens}
+    return im, {"taken_at": taken, "camera": camera, "lat": lat, "lon": lon, "lens": lens, **exposure}
 
 
 def subfolders_to_scan(dirpath, dirnames, home=None):
@@ -291,9 +315,12 @@ def _catch_up(row):
         if row["meta_v"] < 2 or want_faces:
             im, meta = _open_original(row["path"])
             meta["faces"] = faces.engine.detect(im) if want_faces else None
-        if (row["meta_v"] < 7 and "lens" not in meta) or (row["meta_v"] < 5 and "taken_at" not in meta):
-            taken, camera, lens = _header_meta(row["path"])      # header only: no decoding
+        if (row["meta_v"] < 8 and "exposure" not in meta) or (row["meta_v"] < 7 and "lens" not in meta) \
+                or (row["meta_v"] < 5 and "taken_at" not in meta):
+            taken, camera, lens, exposure = _header_meta(row["path"])      # header only: no decoding
             meta.setdefault("lens", lens)
+            for k, v in exposure.items():
+                meta.setdefault(k, v)
             if row["meta_v"] < 5:
                 meta.setdefault("taken_at", taken)
                 meta.setdefault("camera", camera)
@@ -330,6 +357,9 @@ def _write_meta(c, pid, meta):
         c.execute("UPDATE photos SET framed=? WHERE id=?", (meta["framed"], pid))
     if "lens" in meta:
         c.execute("UPDATE photos SET lens=? WHERE id=?", (meta["lens"], pid))
+    if "exposure" in meta:
+        c.execute("UPDATE photos SET exposure=?, fnumber=?, iso=?, focal35=? WHERE id=?",
+                  (meta["exposure"], meta["fnumber"], meta["iso"], meta["focal35"], pid))
     if "taken_at" in meta and meta.get("width") is None:  # catch-up pass (new photos are dated above)
         _set_date(c, pid, meta["taken_at"])
         if meta.get("camera"):

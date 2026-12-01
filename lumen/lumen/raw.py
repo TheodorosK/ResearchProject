@@ -88,7 +88,18 @@ def metadata(path):
         orient = int(orient.values[0]) if orient is not None else None
     except Exception:
         orient = None
-    return {"taken_at": taken, "camera": camera or None, "lens": lens, "lat": lat, "lon": lon, "orientation": orient}
+    def num(*names):
+        v = _first(tags, *names)
+        try:
+            x = _ratio(v.values[0]) if hasattr(v, "values") and hasattr(v.values[0], "den") else float(v.values[0] if hasattr(v, "values") else v)
+        except Exception:
+            return None
+        return x if x and x > 0 else None
+
+    iso = num("EXIF ISOSpeedRatings", "EXIF PhotographicSensitivity")
+    return {"taken_at": taken, "camera": camera or None, "lens": lens, "lat": lat, "lon": lon, "orientation": orient,
+            "exposure": num("EXIF ExposureTime"), "fnumber": num("EXIF FNumber"), "iso": int(iso) if iso else None,
+            "focal35": num("EXIF FocalLengthIn35mmFilm") or num("EXIF FocalLength")}
 
 
 def open_image(path, meta=None):
