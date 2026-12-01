@@ -740,3 +740,7 @@ textarea.input { height: auto; min-height: 72px; padding: 10px 14px; resize: ver
 .wipe-box .w-new { position: absolute; inset: 0; width: 100%; height: 100%; }
 .w-handle { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 6px rgba(0,0,0,.6); pointer-events: none; }
 .w-range { width: min(600px, 90vw); }
+
+.burst-badge { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; border-radius: 999px; border: 0;
+  background: rgba(0,0,0,.62); color: #fff; font-size: 12px; cursor: pointer; backdrop-filter: blur(4px); }
+.burst-badge:hover { background: rgba(0,0,0,.8); }

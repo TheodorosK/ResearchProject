@@ -441,7 +441,9 @@ def list_photos(
     year: int | None = None, order: str = "newest", favorite: bool = False, min_rating: int = 0,
     tag: str | None = None, camera: str | None = None, lens: str | None = None,
     date_from: str | None = None, date_to: str | None = None, pick: int | None = Query(None, ge=-1, le=1),
+    stacks: bool = False,
 ):
+    """A page of the library. With stacks, bursts of near-identical shots show as their best frame."""
     where, args = ["status='ready'"], []
     if pick is not None:
         where.append("pick=?")
@@ -476,11 +478,24 @@ def list_photos(
     w = " AND ".join(where)
     total = db.one(f"SELECT COUNT(*) n FROM photos WHERE {w}", args)["n"]
     if order == "best":
-        ids = quality.sort_by_quality([r["id"] for r in db.q(f"SELECT id FROM photos WHERE {w}", args)])
-        return {"total": total, "items": hydrate(ids[offset : offset + limit])}
-    rows = db.q(f"SELECT id FROM photos WHERE {w} ORDER BY taken_at {direction}, id {direction} LIMIT ? OFFSET ?",
-                args + [limit, offset])
-    return {"total": total, "items": hydrate([r["id"] for r in rows])}
+        page = quality.sort_by_quality([r["id"] for r in db.q(f"SELECT id FROM photos WHERE {w}", args)])[offset:offset + limit]
+    else:
+        page = [r["id"] for r in db.q(f"SELECT id FROM photos WHERE {w} ORDER BY taken_at {direction}, id {direction} "
+                                      f"LIMIT ? OFFSET ?", args + [limit, offset])]
+    if stacks:
+        items, folded = duplicates.stack(page)
+        return {"total": total, "items": hydrate(items), "consumed": len(page), "folded": folded}
+    return {"total": total, "items": hydrate(page), "consumed": len(page)}
+
+
+class IdsIn(BaseModel):
+    ids: list[int] = Field(max_length=2000)
+
+
+@app.post("/api/photos/many")
+def photos_many(body: IdsIn):
+    """Grid items for a list of photo ids, in that order (e.g. the frames of a burst)."""
+    return hydrate(body.ids)
 
 
 @app.get("/api/gear")

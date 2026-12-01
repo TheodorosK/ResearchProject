@@ -185,3 +185,29 @@ def collapse(hits):
         if not h["copies"]:
             del h["copies"]
     return out, hidden
+
+
+def stack(ids):
+    """Fold bursts in a page of photo ids: each burst shows once, as its best frame on the page, which
+    gets "burst": {"n": frames in the whole burst, "ids": all of them, best first}. Returns
+    (items, how many were folded away)."""
+    group = {}
+    for g in find("bursts"):
+        for pid in g["photo_ids"]:
+            group[pid] = g
+    if not group:
+        return [{"id": i} for i in ids], 0
+    on_page = set(ids)
+    shown, out, folded = set(), [], 0
+    for i in ids:
+        g = group.get(i)
+        if g is None:
+            out.append({"id": i})
+            continue
+        if g["key"] in shown:
+            folded += 1
+            continue
+        best = next(p for p in g["photo_ids"] if p in on_page)
+        shown.add(g["key"])
+        out.append({"id": best, "burst": {"n": len(g["photo_ids"]), "ids": g["photo_ids"]}})
+    return out, folded

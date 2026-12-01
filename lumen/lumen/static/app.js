@@ -215,6 +215,7 @@ class JGrid {
         <button class="check" data-act="select" aria-label="Select">${I.check}</button>
         <div class="quick">${this.feedback ? `<button data-act="like" title="More like this" aria-label="More like this" class="${this.feedback.like.has(it.id) ? "on" : ""}">${I.up}</button><button data-act="dislike" title="Less like this" aria-label="Less like this" class="${this.feedback.dislike.has(it.id) ? "on" : ""}">${I.down}</button>` : ""}<button data-act="fav" title="Favourite" aria-label="Favourite" class="${it.fav ? "on" : ""}">${I.heart}</button><button data-act="similar" title="Find similar photos" aria-label="Find similar">${I.similar}</button></div>
         ${it.fav ? '<span class="fav-badge" aria-label="Favourite">♥</span>' : ""}
+        ${it.burst ? `<button class="burst-badge" data-act="burst" title="A burst of ${it.burst.n} similar shots; the best one is shown. Click to compare and pick.">🎞️ ${it.burst.n}</button>` : ""}
         ${it.copies?.length ? `<span class="copies-badge" title="${it.copies.length + 1} copies of this picture">×${it.copies.length + 1}</span>` : ""}
         ${it.kind === "video" ? `<span class="vid-badge">${I.play}${it.t != null ? `${fmtClock(it.t)} / ` : ""}${fmtClock(it.duration)}</span>` : ""}
         ${this.showTier && it.tier ? `<i class="tier ${it.tier}"></i>` : ""}
@@ -254,6 +255,11 @@ class JGrid {
     const item = this.items[idx];
     const act = e.target.closest("[data-act]")?.dataset.act;
     if (act === "similar") { go(`#/similar/${item.id}`); return; }
+    if (act === "burst") {
+      api("/api/photos/many", { method: "POST", body: { ids: item.burst.ids } })
+        .then((frames) => openCull(frames, `Burst · ${item.burst.n} frames`)).catch(fail);
+      return;
+    }
     if (act === "like" || act === "dislike") { this.feedback.toggle(item.id, act); return; }
     if (act === "fav") { toggleFavourite([item], !item.fav); return; }
     if (act === "select" || state.selection.size > 0 || e.metaKey || e.ctrlKey) {
@@ -900,6 +906,7 @@ async function renderLibrary(view, params) {
   const order = params.get("order") || "newest";
   const fav = params.get("fav") === "1", stars = Number(params.get("stars") || 0), tag = params.get("tag");
   const pick = params.get("pick");
+  const stacks = params.get("stacks") !== "0";      // bursts fold into their best frame unless switched off
   const extra = `${fav ? "&favorite=true" : ""}${stars ? `&min_rating=${stars}` : ""}${tag ? `&tag=${encodeURIComponent(tag)}` : ""}${GEAR_KEYS.filter((k) => params.get(k)).map((k) => `&${k}=${encodeURIComponent(params.get(k))}`).join("")}${pick ? `&pick=${pick}` : ""}`;
   const [years, tags] = await Promise.all([api("/api/years"), api("/api/tags")]);
   const head = h(`<div class="page-head fade-in"><div><h1>Library</h1><p class="lib-count">&nbsp;</p></div>
@@ -919,6 +926,7 @@ async function renderLibrary(view, params) {
     <a class="chip ${stars >= 4 ? "active" : ""}" href="${link({ stars: stars >= 4 ? "" : "4" })}">★★★★ and up</a>
     <a class="chip ${pick === "1" ? "active" : ""}" href="${link({ pick: pick === "1" ? "" : "1" })}">✓ Picked</a>
     <a class="chip ${pick === "-1" ? "active" : ""}" href="${link({ pick: pick === "-1" ? "" : "-1" })}">✕ Rejected</a>
+    <a class="chip ${stacks ? "active" : ""}" href="${link({ stacks: stacks ? "0" : "" })}" title="Show each burst of near-identical shots as its best frame">🎞️ Stack bursts</a>
     ${tags.slice(0, 12).map((t) => `<a class="chip ${tag === t.tag ? "active" : ""}" href="${link({ tag: tag === t.tag ? "" : t.tag })}">#${esc(t.tag)} <span class="n">${t.n}</span></a>`).join("")}</div>`));
   if (years.length) {
     const chips = h('<div class="chips" style="margin-bottom:20px"></div>');
@@ -935,9 +943,9 @@ async function renderLibrary(view, params) {
   const load = async () => {
     if (loading || offset >= total) return;
     loading = true;
-    const res = await api(`/api/photos?offset=${offset}&limit=300&order=${order}${year ? `&year=${year}` : ""}${extra}`);
+    const res = await api(`/api/photos?offset=${offset}&limit=300&order=${order}${year ? `&year=${year}` : ""}${extra}${stacks ? "&stacks=true" : ""}`);
     total = res.total;
-    offset += res.items.length;
+    offset += res.consumed ?? res.items.length;
     $(".lib-count", head).textContent = total ? plural(total, "photo") : "";
     if (!total) body.append(emptyState("🖼️", "No photos yet", "Add a folder in Sources and they'll appear here.", '<a class="btn primary" href="#/sources">Add folders</a>'));
     const fresh = new Map();
