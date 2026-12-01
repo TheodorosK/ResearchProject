@@ -23,7 +23,7 @@ Indexing runs in the background. You can search while it works; results improve 
 
 ## Choosing a model {#models}
 
-**Settings → Understanding model** offers:
+**Sources → Understanding model** offers:
 
 - **SigLIP 2** (the default): multilingual, fast and good at most searches.
 - **SigLIP 2 Large**: a little sharper on subtle searches, much slower to index.
@@ -36,4 +36,4 @@ When a drive is unplugged, its photos stay in your library with their previews, 
 
 ## Using Lumen from your phone {#phone}
 
-**Settings → Phone access** lets a phone on the same Wi-Fi browse and search your library, protected by a PIN. Nothing goes through the internet.
+**Sources → Phone access** lets a phone on the same Wi-Fi browse and search your library, protected by a PIN. Nothing goes through the internet.

@@ -149,7 +149,11 @@ def prototype(text: str, model_key: str):
             _protos["data"] = {k: v.astype(np.float32) for k, v in np.load(_PROTO_FILE).items()}
         except (OSError, ValueError):
             _protos["data"] = {}
-    vs = [_protos["data"].get(f"{model_key}:{PROTOTYPES[f]}") for f, _ in found(text) if f in PROTOTYPES]
+    from . import calibration
+
+    # Each feeling's EmoSet prototype, nudged toward the results you approved for it (calibration.py).
+    vs = [calibration.personalise(f, _protos["data"].get(f"{model_key}:{PROTOTYPES[f]}"))
+          for f, _ in found(text) if f in PROTOTYPES]
     vs = [v for v in vs if v is not None]
     if not vs:
         return None

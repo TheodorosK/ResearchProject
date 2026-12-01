@@ -2,7 +2,7 @@
 
 ## XMP sidecars {#sidecars}
 
-When **Settings → Write ratings & tags to XMP sidecars** is on, Lumen writes favourites, ratings and your tags to an `.xmp` file next to each photo, the standard Lightroom, Capture One, Bridge and darktable read. Your originals are never modified.
+When **Sources → Write ratings & tags to XMP sidecars** is on, Lumen writes favourites, ratings and your tags to an `.xmp` file next to each photo, the standard Lightroom, Capture One, Bridge and darktable read. Your originals are never modified.
 
 A RAW and the JPEG shot with it share the RAW's sidecar, as Lightroom expects.
 

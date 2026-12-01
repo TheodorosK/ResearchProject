@@ -6,7 +6,9 @@ No. Indexing, search, faces and everything Lumen learns run locally. Downloads h
 
 ## How does Lumen learn my taste? {#taste}
 
-From photos you favourite, rate 4–5 stars, put in collections, or mark 👍 in a search, and from 👎. **Settings** shows what it has learned and how well it predicts your choices on photos it hasn't seen. It shapes Best shots and nudges every search a little. To unlearn something, remove the favourite, rating or 👍/👎.
+From photos you favourite, rate 4–5 stars, put in collections, or mark 👍 in a search, and from 👎. **Sources** (the settings below your folders) shows what it has learned and how well it predicts your choices on photos it hasn't seen. It shapes Best shots and nudges every search a little. To unlearn something, remove the favourite, rating or 👍/👎.
+
+Feelings are calibrated too: approving results of a search that names a feeling (👍, a favourite, 4–5 stars or adding them to a collection) nudges what that feeling looks like to Lumen toward your choices, by at most 20%. **Sources → Your feelings** shows how far each one has moved, and **Reset taste calibration** puts them back to what Lumen learned from labelled photos, without touching your ratings or 👍/👎.
 
 ## Do I need to re-index after switching models? {#reindex}
 

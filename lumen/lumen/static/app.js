@@ -147,9 +147,16 @@ function renderTray() {
 }
 
 // ------------------------------------------------------------------ favourites, ratings, tags
+function approveFromSearch(ids) {
+  const ctx = state.searchContext;
+  if (!ctx || state.view !== ctx.view) return;
+  for (const id of ids.slice(0, 200)) api("/api/feedback", { method: "POST", body: { q: ctx.q, photo_id: id, verdict: 1 } }).catch(() => {});
+}
+
 async function setMarks(items, change) {
   try {
     await api("/api/photos/marks", { method: "POST", body: { photo_ids: items.map((i) => i.id), ...change } });
+    if (change.favorite === true || (change.rating ?? 0) >= 4) approveFromSearch(items.map((i) => i.id));
     for (const it of items) {
       if (change.favorite !== undefined) it.fav = change.favorite;
       if (change.rating !== undefined) it.rating = change.rating;
@@ -654,6 +661,8 @@ async function renderSearch(view, params) {
   head.append(h(`<div class="legend"><span class="muted">${strongCount ? plural(strongCount, "strong match", "strong matches") : "No strong matches"} among ${fmt(res.indexed)} photos</span>${legendItems}</div>`));
   // 👍/👎 refinement: kept in the URL so Back undoes it.
   const like = new Set(res.parsed.like), dislike = new Set(res.parsed.dislike);
+  // Favourites, 4-5 stars and collections made from a search naming a feeling teach Lumen that feeling.
+  state.searchContext = res.parsed.feelings?.length ? { q, view: "search" } : null;
   const feedback = {
     like, dislike,
     toggle: (id, act) => {
@@ -1209,6 +1218,7 @@ async function renderCollection(view, id) {
 }
 
 async function addPhotosTo(col, ids) {
+  approveFromSearch(ids);
   try {
     const res = await api(`/api/collections/${col.id}/photos`, { method: "POST", body: { photo_ids: ids } });
     const dup = ids.length - res.added;
@@ -1385,6 +1395,7 @@ async function openAddToCollection(ids) {
   $("#pick-new", m.el).onclick = () => {
     m.close();
     openCollectionEditor({ photoIds: ids, onCreated: (res) => {
+      approveFromSearch(ids);
       clearSelection();
       toast(`Created ${esc(res.emoji || "")} <strong>${esc(res.name)}</strong> with ${plural(res.count, "photo")}`, { action: "View", onAction: () => go(`#/collection/${res.id}`) });
       if (state.view === "collections" || state.view === "home") route();
@@ -1721,7 +1732,22 @@ async function settingsPanels(settings) {
     <div class="setting"><div><strong>Also write automatic tags as keywords</strong><p class="muted">The tags under <em>What Lumen sees</em> (beach, sunset, dog…) go into the sidecars as keywords, grouped under <em>Lumen</em> so you can tell them from your own. Needs the setting above. Lightroom reads sidecars for RAW files.</p></div>
       <label class="switch"><input type="checkbox" data-s="write_auto_keywords" ${settings.write_auto_keywords ? "checked" : ""}> <span></span></label></div>
     <div class="setting"><div><strong>🎯 Your taste</strong><p class="muted">${tasteLine(settings.taste)}</p></div></div>
+    <div class="setting" id="calib"><div><strong>🎚️ Your feelings ${helpQ("06-faq#taste")}</strong><p class="muted calib-line">Loading…</p></div>
+      <button class="btn small" data-a="calib-reset">Reset taste calibration</button></div>
     <p class="muted" style="font-size:13px;margin:10px 0 0">👀 Folder watching: ${esc(state.status?.watching || "—")}</p></div>`);
+  const drawCalib = (rows) => {
+    const used = rows.filter((r) => r.approved);
+    $(".calib-line", sys).textContent = used.length
+      ? `Adjusted to the results you approved: ${used.map((r) => `${r.feeling} ${r.drift}% (${r.approved} 👍${r.rejected ? `, ${r.rejected} 👎` : ""})`).join(" · ")}. At most 20% of a feeling comes from you; the rest is what thousands of labelled photos show.`
+      : "When you 👍, favourite, rate 4–5 stars or collect results of a search that names a feeling (melancholy, joy…), Lumen nudges that feeling toward what you approved, up to 20%.";
+    $("[data-a=calib-reset]", sys).hidden = !used.length;
+  };
+  api("/api/calibration").then(drawCalib).catch(() => {});
+  $("[data-a=calib-reset]", sys).onclick = async () => {
+    if (!(await confirmDialog("Reset taste calibration?", "Feelings go back to what Lumen learned from labelled photos. Your 👍/👎, favourites and ratings stay, and still shape best shots.", "Reset"))) return;
+    drawCalib(await api("/api/calibration/reset", { method: "POST" }).catch((e) => { fail(e); return []; }));
+    toast("Feelings are back to their defaults");
+  };
   $$("input[data-s]", sys).forEach((inp) => (inp.onchange = async () => {
     const key = inp.dataset.s;
     const body = key === "device" ? { device: inp.checked ? "auto" : "cpu" } : { [key]: inp.checked };

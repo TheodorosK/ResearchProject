@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, signals, taste, exif, vibe, critique, insights, zine, export, echoes, look
+from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, signals, taste, exif, vibe, critique, insights, zine, export, echoes, look, calibration
 from .indexer import delete_photos, preview_path, switch_model, watcher, worker
 from .vectors import index
 
@@ -882,6 +882,19 @@ def search_feedback(body: FeedbackIn):
         raise HTTPException(404, "No such photo")
     taste.record_feedback(body.photo_id, body.q, body.verdict)
     return {"ok": True}
+
+
+@app.get("/api/calibration")
+def get_calibration():
+    """How far each feeling has been adjusted to the results you approved."""
+    return calibration.status()
+
+
+@app.post("/api/calibration/reset")
+def reset_calibration():
+    """Go back to the feelings as learned from EmoSet; your 👍/👎 still count for best shots."""
+    calibration.reset()
+    return calibration.status()
 
 
 class DeepQueueIn(BaseModel):
