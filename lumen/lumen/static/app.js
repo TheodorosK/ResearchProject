@@ -998,7 +998,7 @@ async function renderZine(view, params) {
   const ids = (params.get("ids") || "").split(",").map(Number).filter(Boolean);
   const title = params.get("title") || "Series";
   let arc = params.get("arc") || "smooth_flow";
-  view.append(h(`<div class="page-head fade-in"><div><h1>Sequence</h1><p>${esc(title)}</p></div>
+  view.append(h(`<div class="page-head fade-in"><div><h1>Sequence ${helpQ("05-curation-and-zines#sequence")}</h1><p>${esc(title)}</p></div>
     <div class="row-actions"><span class="seg">${[["smooth_flow", "Smooth flow"], ["rising", "Rising"], ["calm_resolution", "Calm resolution"]].map(([k, l]) => `<button type="button" data-arc="${k}">${l}</button>`).join("")}</span>
     <button class="btn small" data-a="save">Save in this order</button><button class="btn small" data-a="pdf">Zine PDF</button><button class="btn small" data-a="zip">Numbered zip</button><button class="btn small" data-a="export">Export numbering</button></div></div>`));
   if (ids.length < 2) { view.append(emptyState("📖", "Pick at least two photos", "Select photos and choose Sequence, or start from a hidden photo essay.")); return; }
@@ -1049,7 +1049,7 @@ async function renderInsights(view) {
   const [d, map] = await Promise.all([api("/api/insights"), api("/api/insights/map")]);
   view.append(h(`<div class="page-head fade-in"><div><h1>Insights</h1><p>Your photographic signature, the places your camera rarely goes, and photo essays hiding in your archive.</p></div></div>`));
   const sig = d.signature;
-  view.append(h(`<section class="panel fade-in"><h2>Your signature</h2>${sig.lines.length
+  view.append(h(`<section class="panel fade-in"><h2>Your signature ${helpQ("05-curation-and-zines#insights")}</h2>${sig.lines.length
     ? `<ul class="sig-lines">${sig.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul><p class="muted" style="margin:0">From ${fmt(sig.loved)} photos you love: favourites, 4–5 stars, collections and 👍.</p>`
     : `<p class="muted" style="margin:0">${sig.loved < sig.needed ? `Mark at least ${sig.needed} photos you love (♥, 4–5 stars, a collection or 👍) and Lumen will describe what they have in common. You have ${fmt(sig.loved)}.` : "Nothing sets the photos you love apart from the rest yet."}</p>`}</section>`));
   // The map: stillness <-> movement across, calm/melancholy <-> joy/energy up.
@@ -1596,9 +1596,9 @@ async function drawLightbox() {
       ${d.quality != null ? `<dt>⭐</dt><dd>${d.quality >= 90 ? "One of your best shots · " : d.quality >= 70 ? "Looks great · " : ""}<span class="muted">Quality ${d.quality}/100</span></dd>` : ""}
       ${it.tier ? `<dt>🎯</dt><dd>${{ best: "Spot-on match", good: "Strong match", maybe: "Possible match" }[it.tier]}${it.reasons?.length ? `<div class="reasons">${it.reasons.map((r) => `<span class="chip small">${esc(r)}</span>`).join("")}</div>` : ""}</dd>` : ""}
     </dl>
-    ${it.kind !== "video" ? `<details class="critique"><summary><h4 style="display:inline">Critique & edit suggestions</h4></summary><div class="crit-body muted">Looking…</div></details>` : ""}
-    ${d.echoes ? `<div class="lb-echoes"><h4>Echoes across time (${d.echoes})</h4><p class="muted" style="margin:0 0 6px">The same spot, photographed again on another day. Click one to compare.</p><div class="echo-thumbs" data-echoes="${it.id}"></div></div>` : ""}
-    ${it.parts ? `<div><h4>Why it matched</h4>${partBars(it.parts)}</div>` : ""}
+    ${it.kind !== "video" ? `<details class="critique"><summary><h4 style="display:inline">Critique & edit suggestions</h4> ${helpQ("04-studio-and-critique#critique")}</summary><div class="crit-body muted">Looking…</div></details>` : ""}
+    ${d.echoes ? `<div class="lb-echoes"><h4>Echoes across time (${d.echoes}) ${helpQ("04-studio-and-critique#echoes")}</h4><p class="muted" style="margin:0 0 6px">The same spot, photographed again on another day. Click one to compare.</p><div class="echo-thumbs" data-echoes="${it.id}"></div></div>` : ""}
+    ${it.parts ? `<div><h4>Why it matched ${helpQ("02-emotion-movement-search#tiers")}</h4>${partBars(it.parts)}</div>` : ""}
     ${d.style?.length ? `<div><h4>Style</h4><div class="spectrum">${d.style.map((x) => `<span style="flex:${x.percent}" title="${esc(x.name)} ${x.percent}%"></span>`).join("")}</div><p class="muted spectrum-legend">${d.style.map((x) => `${esc(x.name)} ${x.percent}%`).join(" · ")}</p>${d.lineage?.length ? `<div class="chips">${d.lineage.map((x) => `<span class="chip small" title="Visual tradition">◐ ${esc(x.name)}</span>`).join("")}</div>` : ""}</div>` : ""}
     ${d.lumen_tags?.length ? `<div><h4>Lumen sees <span class="muted" style="font-weight:400">(automatic, kept apart from your tags)</span></h4><div class="chips">${d.lumen_tags.map((t) => `<span class="chip small lumen-tag">${esc(t)}</span>`).join("")}</div></div>` : ""}
     ${d.deep ? `<div><h4>✨ A closer description</h4><p class="lb-caption">${esc(d.deep.text)}</p></div>` : ""}
@@ -2608,3 +2608,120 @@ new MutationObserver(() => {
   const box = document.querySelector("[data-echoes]:not([data-loaded])");
   if (box) { box.dataset.loaded = "1"; loadEchoThumbs(box); }
 }).observe(document.body, { childList: true, subtree: true });
+
+// ------------------------------------------------------------------ help centre (manual in static/manual)
+const MANUAL = ["01-getting-started", "02-emotion-movement-search", "03-xmp-and-external-editors",
+  "04-studio-and-critique", "05-curation-and-zines", "06-faq"];
+const help = { sections: null, el: null };
+
+function mdInline(s) {
+  return esc(s)
+    .replace(/`([^`]+)`/g, "<kbd>$1</kbd>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, href) => href.startsWith("#/")
+      ? `<a href="${href}" data-run>${t}</a>` : `<a href="#" data-help="${href.replace(/^#/, "")}">${t}</a>`);
+}
+
+// Markdown subset: # / ## headings with {#id}, paragraphs, "- " lists, `code`, **bold**, [links](...).
+function parseManual(name, text) {
+  const out = [];
+  let cur = null, title = name;
+  const flush = (buf) => buf.length && cur && (cur.html += buf.splice(0).join(""));
+  const buf = [];
+  let list = false, para = [];
+  const endPara = () => { if (para.length) { buf.push(`<p>${mdInline(para.join(" "))}</p>`); para = []; } };
+  const endList = () => { if (list) { buf.push("</ul>"); list = false; } };
+  for (const line of text.split("\n")) {
+    const hm = line.match(/^(#{1,2}) (.+?)(?: \{#([\w-]+)\})?\s*$/);
+    if (hm) {
+      endPara(); endList(); flush(buf);
+      if (hm[1] === "#") { title = hm[2]; cur = { chapter: name, chapterTitle: title, id: "", title, html: "" }; out.push(cur); continue; }
+      cur = { chapter: name, chapterTitle: title, id: hm[3] || hm[2].toLowerCase().replace(/\W+/g, "-"), title: hm[2], html: "" };
+      out.push(cur);
+      continue;
+    }
+    if (/^- /.test(line)) { endPara(); if (!list) { buf.push("<ul>"); list = true; } buf.push(`<li>${mdInline(line.slice(2))}</li>`); continue; }
+    if (!line.trim()) { endPara(); endList(); continue; }
+    if (list && /^\s+/.test(line)) { buf[buf.length - 1] = buf[buf.length - 1].replace(/<\/li>$/, ` ${mdInline(line.trim())}</li>`); continue; }
+    endList(); para.push(line.trim());
+  }
+  endPara(); endList(); flush(buf);
+  for (const s of out) s.text = s.html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").toLowerCase() + " " + s.title.toLowerCase();
+  return out;
+}
+
+async function loadManual() {
+  if (!help.sections) {
+    const texts = await Promise.all(MANUAL.map((n) => fetch(`/manual/${n}.md`).then((r) => r.text())));
+    help.sections = MANUAL.flatMap((n, k) => parseManual(n, texts[k]));
+  }
+  return help.sections;
+}
+
+async function openHelp(target = "") {
+  const sections = await loadManual();
+  if (!help.el) {
+    help.el = h(`<aside class="help-drawer" role="dialog" aria-label="Help">
+      <div class="help-head"><strong>Help</strong><input class="input" type="search" placeholder="Search the manual…" aria-label="Search the manual">
+        <button class="icon-btn" data-a="close" aria-label="Close help">${I.close}</button></div>
+      <div class="help-body"><nav class="help-toc"></nav><article class="help-page"></article></div></aside>`);
+    document.body.append(help.el);
+    $(".help-toc", help.el).innerHTML = MANUAL.map((n) => {
+      const ch = sections.filter((s) => s.chapter === n);
+      return `<a href="#" data-help="${n}" class="toc-ch">${esc(ch[0].chapterTitle)}</a>${ch.filter((s) => s.id).map((s) => `<a href="#" data-help="${n}#${s.id}" class="toc-sec">${esc(s.title)}</a>`).join("")}`;
+    }).join("");
+    $("input", help.el).oninput = (e) => searchHelp(e.target.value);
+    help.el.addEventListener("click", (e) => {
+      const a = e.target.closest("[data-help]");
+      if (a) { e.preventDefault(); showHelp(a.dataset.help); return; }
+      if (e.target.closest("[data-run]")) { if (innerWidth < 900) closeHelp(); return; }   // an example search: let the link run it
+      if (e.target.closest("[data-a=close]")) closeHelp();
+    });
+  }
+  help.el.hidden = false;
+  document.body.classList.add("help-open");
+  showHelp(target || MANUAL[0]);
+}
+
+function closeHelp() {
+  if (help.el) help.el.hidden = true;
+  document.body.classList.remove("help-open");
+}
+
+function showHelp(target) {
+  const [chapter, anchor] = target.split("#");
+  const page = $(".help-page", help.el);
+  page.innerHTML = help.sections.filter((s) => s.chapter === chapter)
+    .map((s) => s.id ? `<section id="help-${s.id}"><h3>${esc(s.title)}</h3>${s.html}</section>` : `<h2>${esc(s.title)}</h2>${s.html}`).join("");
+  const at = anchor && page.querySelector(`#help-${CSS.escape(anchor)}`);
+  if (at) { at.scrollIntoView({ block: "start" }); at.classList.add("flash"); setTimeout(() => at.classList.remove("flash"), 1200); } else page.scrollTop = 0;
+}
+
+function searchHelp(q) {
+  const words = q.toLowerCase().split(/\s+/).filter((w) => w.length > 1);
+  if (!words.length) return showHelp(MANUAL[0]);
+  const hits = help.sections.filter((s) => s.id && words.every((w) => s.text.includes(w)));
+  const page = $(".help-page", help.el);
+  page.innerHTML = hits.length
+    ? `<p class="muted">${plural(hits.length, "section")} about “${esc(q)}”</p>` + hits.map((s) => {
+      const i = s.text.indexOf(words[0]);
+      const snip = s.text.slice(Math.max(0, i - 60), i + 140);
+      return `<a href="#" class="help-hit" data-help="${s.chapter}#${s.id}"><strong>${esc(s.title)}</strong><span class="muted">${esc(s.chapterTitle)}</span><span>…${esc(snip)}…</span></a>`;
+    }).join("")
+    : `<p class="muted">Nothing in the manual about “${esc(q)}”.</p>`;
+}
+
+// A small "?" that opens the manual at the right section, for complex panels.
+const helpQ = (target) => `<button type="button" class="help-q" data-help-open="${target}" title="What is this?" aria-label="Help">?</button>`;
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-help-open]");
+  if (b) { e.preventDefault(); e.stopPropagation(); openHelp(b.dataset.helpOpen); }
+  if (e.target.closest("#help-toggle")) (help.el && !help.el.hidden) ? closeHelp() : openHelp();
+}, true);
+
+document.addEventListener("keydown", (e) => {
+  const typing = e.target.matches("input, textarea, select");
+  if (e.key === "F1" || (e.key === "?" && !typing && !document.querySelector(".cull"))) { e.preventDefault(); openHelp(); }
+  else if (e.key === "Escape" && help.el && !help.el.hidden && !typing) closeHelp();
+});

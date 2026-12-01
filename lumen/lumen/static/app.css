@@ -744,3 +744,23 @@ textarea.input { height: auto; min-height: 72px; padding: 10px 14px; resize: ver
 .burst-badge { position: absolute; left: 8px; bottom: 8px; padding: 2px 8px; border-radius: 999px; border: 0;
   background: rgba(0,0,0,.62); color: #fff; font-size: 12px; cursor: pointer; backdrop-filter: blur(4px); }
 .burst-badge:hover { background: rgba(0,0,0,.8); }
+
+.help-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); z-index: 70; background: var(--surface);
+  color: var(--fg); box-shadow: -12px 0 40px rgba(0,0,0,.25); display: grid; grid-template-rows: auto 1fr; }
+.help-head { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.help-head input { flex: 1; height: 36px; }
+.help-body { display: grid; grid-template-columns: 170px 1fr; min-height: 0; }
+.help-toc { overflow-y: auto; padding: 12px 8px; border-right: 1px solid var(--line); font-size: 13px; display: flex; flex-direction: column; }
+.help-toc a { color: inherit; text-decoration: none; padding: 3px 6px; border-radius: 6px; }
+.help-toc a:hover { background: rgba(127,127,127,.12); }
+.toc-ch { font-weight: 600; margin-top: 8px; } .toc-sec { color: var(--muted) !important; padding-left: 14px !important; }
+.help-page { overflow-y: auto; padding: 8px 22px 40px; line-height: 1.6; font-size: 14.5px; }
+.help-page h2 { margin: 12px 0 4px; } .help-page h3 { margin: 22px 0 4px; }
+.help-page section.flash { background: rgba(255, 196, 0, .15); border-radius: 8px; transition: background .6s; }
+.help-page kbd { font: 12px ui-monospace, monospace; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; }
+.help-hit { display: grid; gap: 2px; padding: 10px; border-radius: 10px; color: inherit; text-decoration: none; margin-bottom: 6px; }
+.help-hit:hover { background: rgba(127,127,127,.1); }
+.help-q { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line); background: none; color: var(--muted);
+  font-size: 11px; line-height: 1; cursor: pointer; vertical-align: middle; padding: 0; }
+.help-q:hover { color: var(--fg); border-color: var(--fg); }
+@media (max-width: 640px) { .help-body { grid-template-columns: 1fr; } .help-toc { display: none; } }
