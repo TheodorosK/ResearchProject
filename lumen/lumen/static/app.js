@@ -526,7 +526,7 @@ async function renderSearch(view, params) {
   const title = params.get("title");
   $("#top-search-input").value = title ? "" : q;
   const filters = new URLSearchParams();
-  for (const k of ["year_from", "year_to", "folder_id", "sort", "like", "dislike", "colors", "deep", "copies", "feel", ...GEAR_KEYS]) if (params.get(k)) filters.set(k, params.get(k));
+  for (const k of ["year_from", "year_to", "folder_id", "sort", "like", "dislike", "colors", "deep", "copies", "feel", "ignore", ...GEAR_KEYS]) if (params.get(k)) filters.set(k, params.get(k));
   const head = h(`<div class="search-head fade-in">
       <div class="search-top"><h1 class="search-title">${title ? `${esc(title)}` : q ? `<q>${esc(q)}</q>` : "By colour"}</h1><div class="row-actions"></div></div>
       <div class="filters"></div>
@@ -666,8 +666,78 @@ async function renderSearch(view, params) {
   const slideBtn = h(`<button class="btn small">${I.slides} Slideshow</button>`);
   slideBtn.onclick = () => playSlideshow(res.items.filter((i) => i.tier !== "maybe").length ? res.items.filter((i) => i.tier !== "maybe") : res.items, title || q);
   $(".row-actions", head).prepend(slideBtn);
-  const grids = renderTiered(results, res.items, emptyState("🔍", "No photos found", "Try other words, or fewer of them."), { feedback });
+  // Intent pills, tier filter and live sliders (re-rank in the browser from each result's parts).
+  const slots = res.parsed.slots;
+  const hasParts = res.items.some((i) => i.parts);
+  const tune = { emotion: 0.5, energy: 0, strict: 0.5, show: store.get("tier-filter", "all") };
+  if (slots && (slots.conversational || slots.feelings.length || slots.movement || slots.implied_movement.length
+      || ["framing", "mood", "comp", "style"].some((f) => slots[f].length))) head.append(intentBar(slots, res.parsed, params));
+  const tools = h('<div class="tune-bar"></div>');
+  tools.append(h(`<span class="seg" role="group" aria-label="Show">${[["all", "All"], ["strong", "Spot on & Strong"], ["maybe", "Possible"]].map(([k, l]) => `<button type="button" data-show="${k}">${l}</button>`).join("")}</span>`));
+  if (hasParts) {
+    tools.append(h(`<label class="tune">Emotion <input type="range" min="0" max="1" step="0.05" value="0.5" data-t="emotion" aria-label="Emotion intensity"><span class="muted">neutral ↔ deep</span></label>`));
+    tools.append(h(`<label class="tune">Movement <input type="range" min="-1" max="1" step="0.05" value="0" data-t="energy" aria-label="Movement"><span class="muted">still ↔ dynamic</span></label>`));
+    if (res.items.some((i) => i.parts && i.parts.subject != null)) tools.append(h(`<label class="tune">Subject <input type="range" min="0" max="1" step="0.05" value="0.5" data-t="strict" aria-label="Subject strictness"><span class="muted">loose ↔ strict</span></label>`));
+  }
+  head.append(tools);
+  let grids = [];
+  const draw = () => {
+    $$("[data-show]", tools).forEach((b) => b.classList.toggle("active", b.dataset.show === tune.show));
+    const ranked = retune(res.items, res.parsed.tiers, tune);
+    const shown = tune.show === "all" ? ranked : ranked.filter((i) => (tune.show === "maybe") === (i.tier === "maybe"));
+    results.innerHTML = "";
+    grids = renderTiered(results, shown, emptyState("🔍", tune.show === "all" ? "No photos found" : "None in this group", tune.show === "all" ? "Try other words, or fewer of them." : "Show all to see the rest."), { feedback });
+  };
+  $$("[data-show]", tools).forEach((b) => (b.onclick = () => { tune.show = b.dataset.show; store.set("tier-filter", tune.show); draw(); }));
+  $$("input[data-t]", tools).forEach((inp) => (inp.oninput = () => { tune[inp.dataset.t] = Number(inp.value); draw(); }));
+  draw();
   selAll.onclick = () => grids.forEach((g) => g.selectAll());
+}
+
+// Re-rank results from their component scores as the sliders move: emotion intensity weights the
+// feeling, movement leans to dynamic or still, strictness weights the subject. Neutral sliders keep
+// the server's order. Tiers are recomputed with the same thresholds the server uses.
+function retune(items, tiers, t) {
+  if (!tiers || !items.some((i) => i.parts)) return items;
+  const emo = (t.emotion - 0.5) * 1.6, strict = (t.strict - 0.5) * 1.6, energy = t.energy * 0.8;
+  if (!emo && !strict && !energy) return items;
+  const out = items.map((i) => {
+    const p = i.parts || {};
+    const z = i.z + emo * (p.feeling ?? 0) + strict * (p.subject ?? 0) + energy * ((p.dynamic ?? 0) - (p.still ?? 0)) / 2;
+    let tier = z >= tiers.best ? "best" : z >= tiers.good ? "good" : "maybe";
+    if (p.subject != null && p.feeling != null) {
+      const weakest = Math.min(p.subject, p.feeling);
+      if (tier === "best" && weakest < tiers.part_spot_on) tier = "good";
+      if (tier === "good" && weakest < tiers.part_strong) tier = "maybe";
+    }
+    return { ...i, z: Math.round(z * 100) / 100, tier };
+  });
+  return out.sort((a, b) => b.z - a.z);
+}
+
+// What Lumen understood, as pills; × drops that part of the search.
+function intentBar(sl, parsed, params) {
+  const ignore = new Set((params.get("ignore") || "").split(",").filter(Boolean));
+  const W = { still: "stillness", slow_walk: "walking slowly", dynamic: "dynamic movement", blur: "motion blur", solo_subject: "a lone subject",
+    crowd: "a crowd", empty_scene: "an empty scene", negative_space: "negative space", overcast: "overcast", rain: "rain", fog: "fog",
+    low_key: "low-key", golden_hour: "golden hour", night: "night", snow: "snow", silhouette: "silhouette", reflection: "reflection",
+    frame_within_frame: "frame within a frame", leading_lines: "leading lines", symmetry: "symmetry", street: "street photography",
+    documentary: "documentary", fine_art_minimalist: "fine art", architectural: "architecture", environmental_portrait: "portrait",
+    landscape: "landscape", night_noir: "noir", abstract: "abstract", still_life: "still life", action: "action" };
+  const pills = [];
+  if (sl.subject) pills.push(["subject", "Subject", esc(sl.subject), null]);
+  if (sl.feelings.length) pills.push(["feeling", "Feeling", sl.feelings.map(esc).join(", "), "feelings"]);
+  if (sl.movement) pills.push(["movement", "Movement", W[sl.movement], "movement"]);
+  else if (sl.implied_movement.length) pills.push(["movement", "Movement", `${sl.implied_movement.map((m) => W[m]).join(" or ")} <span class="muted">(implied)</span>`, "movement"]);
+  for (const [fam, label] of [["framing", "Framing"], ["mood", "Atmosphere"], ["comp", "Composition"], ["style", "Style"]])
+    if (sl[fam].length) pills.push([fam, label, sl[fam].map((x) => W[x] || x).join(", "), fam]);
+  const bar = h(`<div class="intent-bar" aria-label="What Lumen understood">${pills.map(([k, label, val, drop]) =>
+    `<span class="pill" data-k="${k}"><span class="muted">${label}</span> ${val}${drop ? `<button type="button" data-drop="${drop}" aria-label="Drop ${label}" title="Search without this">×</button>` : ""}</span>`).join("")}
+    ${ignore.size ? `<button type="button" class="link" data-restore>Bring back ${[...ignore].join(", ")}</button>` : ""}</div>`);
+  const set = (next) => { const p = new URLSearchParams(params); next.size ? p.set("ignore", [...next].join(",")) : p.delete("ignore"); go(`#/search?${p}`); };
+  $$("[data-drop]", bar).forEach((b) => (b.onclick = () => set(new Set([...ignore, b.dataset.drop]))));
+  $("[data-restore]", bar)?.addEventListener("click", () => set(new Set()));
+  return bar;
 }
 
 async function renderSimilar(view, id) {
@@ -1146,6 +1216,16 @@ function faceCheckLine(p) {
   return bad.length ? `<small class="fc">${bad.join(" · ")}</small>` : "";
 }
 
+// Bars for a result's component scores (z against your library: 0 typical, 2+ stands out).
+function partBars(parts) {
+  const names = { subject: "Subject", feeling: "Feeling", still: "Stillness", dynamic: "Movement" };
+  const label = (k) => names[k] || k.split(":")[1].replace(/_/g, " ");
+  return `<div class="part-bars">${Object.entries(parts).map(([k, v]) => {
+    const w = Math.max(0, Math.min(100, (v + 1) / 4 * 100));
+    return `<div class="part"><span>${esc(label(k))}</span><i><b style="width:${w}%" class="${v >= 2 ? "hi" : v >= 1 ? "mid" : ""}"></b></i><span class="muted">${v >= 2 ? "strong" : v >= 1 ? "some" : "weak"}</span></div>`;
+  }).join("")}</div>`;
+}
+
 function openLightbox(items, idx) {
   lb.items = items;
   lb.idx = idx;
@@ -1210,6 +1290,9 @@ async function drawLightbox() {
       ${d.quality != null ? `<dt>⭐</dt><dd>${d.quality >= 90 ? "One of your best shots · " : d.quality >= 70 ? "Looks great · " : ""}<span class="muted">Quality ${d.quality}/100</span></dd>` : ""}
       ${it.tier ? `<dt>🎯</dt><dd>${{ best: "Spot-on match", good: "Strong match", maybe: "Possible match" }[it.tier]}${it.reasons?.length ? `<div class="reasons">${it.reasons.map((r) => `<span class="chip small">${esc(r)}</span>`).join("")}</div>` : ""}</dd>` : ""}
     </dl>
+    ${it.parts ? `<div><h4>Why it matched</h4>${partBars(it.parts)}</div>` : ""}
+    ${d.style?.length ? `<div><h4>Style</h4><div class="spectrum">${d.style.map((x) => `<span style="flex:${x.percent}" title="${esc(x.name)} ${x.percent}%"></span>`).join("")}</div><p class="muted spectrum-legend">${d.style.map((x) => `${esc(x.name)} ${x.percent}%`).join(" · ")}</p>${d.lineage?.length ? `<div class="chips">${d.lineage.map((x) => `<span class="chip small" title="Visual tradition">◐ ${esc(x.name)}</span>`).join("")}</div>` : ""}</div>` : ""}
+    ${d.lumen_tags?.length ? `<div><h4>Lumen sees <span class="muted" style="font-weight:400">(automatic, kept apart from your tags)</span></h4><div class="chips">${d.lumen_tags.map((t) => `<span class="chip small lumen-tag">${esc(t)}</span>`).join("")}</div></div>` : ""}
     ${d.deep ? `<div><h4>✨ A closer description</h4><p class="lb-caption">${esc(d.deep.text)}</p></div>` : ""}
     ${d.seen && (d.seen.caption || d.seen.tags.length) ? `<div><h4>What Lumen sees</h4>${d.seen.caption ? `<p class="lb-caption">${esc(d.seen.caption)}</p>` : ""}<div class="chips">${d.seen.tags.map((t) => `<a class="chip" href="#/search?q=${encodeURIComponent(t)}">${esc(t)}</a>`).join("")}</div></div>` : ""}
     ${d.text ? `<div><h4>Text in this photo <button class="link" data-a="copytext">Copy</button></h4><pre class="lb-text">${esc(d.text)}</pre></div>` : ""}

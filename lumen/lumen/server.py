@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, taste
+from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, signals, taste
 from .indexer import delete_photos, preview_path, switch_model, watcher, worker
 from .vectors import index
 
@@ -531,6 +531,9 @@ def photo_detail(photo_id: int):
         "text": ocr.text_of(photo_id),
         "seen": describe.describe(photo_id),
         "deep": deep.get(photo_id),
+        "style": signals.spectrum(photo_id),
+        "lineage": signals.lineage(photo_id),
+        "lumen_tags": signals.tags(photo_id),
         "tags": marks.tags_of(photo_id),
         "sharpness": r["sharpness"],
     }

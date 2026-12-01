@@ -73,6 +73,8 @@ def test_real_tags_come_from_what_lumen_sees(client):
     pid = db.one("SELECT id FROM photos WHERE path LIKE '%ak_2.jpg'")["id"]
     from lumen import describe
     d = describe.describe(pid)
-    assert marks.auto_keywords(pid) == (list(d["tags"]) if d else [])
+    from lumen import signals
+    assert marks.auto_keywords(pid) == (list(d["tags"]) if d else []) + signals.tags(pid)
+    assert all(":" in t and t.split(":")[0] in signals.TAG_FAMILIES for t in signals.tags(pid))
     db.set_setting("write_auto_keywords", "0")
     assert marks.auto_keywords(pid) == []

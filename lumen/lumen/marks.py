@@ -155,7 +155,11 @@ def auto_keywords(photo_id: int):
     from . import describe
 
     d = describe.describe(photo_id)
-    return list(d["tags"]) if d else []
+    from . import signals
+
+    # plus movement, framing, atmosphere and composition labels the photo stands out for
+    # ("motion:still", "comp:reflection"), written as Lumen|motion:still
+    return (list(d["tags"]) if d else []) + signals.tags(photo_id)
 
 
 def write_all(progress=None) -> dict:
