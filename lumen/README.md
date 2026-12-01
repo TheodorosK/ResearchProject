@@ -191,6 +191,14 @@ the CPU: photos per second, the time to index 10,000 photos, and how long a sear
   names in searches. You can merge groups (*Same as…*), correct mistakes (*Not them*), or hide strangers.
 - **What Lumen sees.** The viewer shows a short description and tags ("A dog on the beach at sunset ·
   golden light"). Any text found in the photo can be copied.
+- **Faces in best shots.** Every face is checked once for focus (detail in the face itself, so a
+  sharp background with a soft subject is caught) and for open eyes (MediaPipe). A main face with
+  eyes closed counts against a photo, a sharp face for it, a smile a little. Bursts therefore keep
+  the frame where everyone's eyes are open and in focus, and the viewer says *face soft* or
+  *eyes closed or looking down* under each face. "Or looking down": a downward glance lowers the
+  lids like a blink, and MediaPipe can't tell them apart. Measured: of 400 faces with closed eyes it
+  caught 92%, it flagged none of 400 open-eyed ones, and flagged 11% of real candid faces (Flickr),
+  nearly all genuinely looking down. Needs the `mediapipe` package; without it, focus is still checked.
 - **Best shots.** A quality score combines the image model's sense of a good photo with measured focus
   and exposure. Once you have about ten favourites or 4–5 star photos, it also learns **your taste**.
 - **Favourites, ratings and tags.** ♥, ★1–5 and your own #tags, on one photo or a whole selection.

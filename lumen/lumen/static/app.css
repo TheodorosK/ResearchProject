@@ -625,3 +625,7 @@ textarea.input { height: auto; min-height: 72px; padding: 10px 14px; resize: ver
 .reasons { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .chip.small { padding: 2px 8px; font-size: 12px; cursor: default; }
 .chip.small:hover { transform: none; }
+
+.fc { display: block; font-size: 11px; line-height: 1.3; margin-top: 2px; }
+.fc-warn { color: #e8a33d; }
+.fc-ok { opacity: .65; }

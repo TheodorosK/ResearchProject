@@ -57,7 +57,7 @@ def test_auto_keywords_are_written_grouped_and_kept_apart(client, monkeypatch):
     wait(lambda: "Lumen|sea" in bags(side, "lr:hierarchicalSubject"))
     assert set(bags(side, "dc:subject")) == {"Holidays", "sea", "blue sky"}
     assert set(bags(side, "lr:hierarchicalSubject")) == {"Trips|Holidays", "Lumen|sea", "Lumen|blue sky"}
-    assert (client.root / "ak_1.xmp").exists()                        # every photo got one
+    wait(lambda: (client.root / "ak_1.xmp").exists())                 # every photo gets one (a background job)
     # Reading it back: your keyword is a tag, Lumen's suggestions are not.
     rating, keywords = marks.read_sidecar(str(client.root / "ak_0.jpg"))
     assert keywords == ["Holidays"]

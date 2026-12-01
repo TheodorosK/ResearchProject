@@ -178,6 +178,9 @@ MIGRATIONS = {
         "kind": "TEXT NOT NULL DEFAULT 'person'",  # person (SFace fingerprint) | pet (image-model fingerprint)
         "species": "TEXT",            # cat | dog
         "model": "TEXT",              # image model that fingerprinted a pet
+        "sharp": "REAL",              # face sharpness, see facecheck.sharpness
+        "eyes": "REAL",               # eye openness 0 (closed) .. 1 (open); NULL = unknown
+        "fq_v": "INTEGER NOT NULL DEFAULT 0",     # 1 = face checked (sharpness, eyes)
     },
 }
 

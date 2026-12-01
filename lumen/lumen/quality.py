@@ -24,6 +24,11 @@ BAD = [
     "a dark, noisy, low quality photo",
 ]
 AESTHETIC_WEIGHT, SHARPNESS_WEIGHT = 0.65, 0.35
+# The faces in a photo (facecheck.py): closed eyes on a main face count against it, a sharp face for
+# it, and a smile a little. Main faces are those at least this share as wide as the widest in the
+# photo, and not tiny in the frame.
+EYES_WEIGHT, FACE_SHARP_WEIGHT, SMILE_WEIGHT = 1.5, 0.4, 0.3
+MAIN_FACE_SHARE, MIN_MAIN_FACE = 0.6, 0.04
 TASTE_WEIGHT = 0.4          # how much your favourites shape the score, once there are enough
 
 _cache = {"key": None, "data": None}
@@ -72,7 +77,8 @@ def scores():
         key = (index.version, embedder.get().key, db.one("SELECT SUM(meta_v) s FROM photos")["s"],
                tuple(db.one("SELECT SUM(favorite), SUM(rating) FROM photos")),
                tuple(db.one("SELECT COUNT(*), MAX(at) FROM search_feedback")),
-               tuple(db.one("SELECT COUNT(*), MAX(added_at) FROM collection_items")))
+               tuple(db.one("SELECT COUNT(*), MAX(added_at) FROM collection_items")),
+               tuple(db.one("SELECT COUNT(*), SUM(fq_v), SUM(expr_probs IS NOT NULL) FROM faces")))
         if _cache["key"] == key:
             return _cache["data"]
         ids, mat = index.snapshot()
@@ -94,7 +100,7 @@ def scores():
         # deliberately mostly black.
         penalty = np.array([2 * max(0.0, (tech[i]["hi_clip"] or 0) - 0.15) if i in tech else 0.0
                             for i in ids.tolist()])
-        q = AESTHETIC_WEIGHT * aes + SHARPNESS_WEIGHT * sharp_z - 4 * penalty
+        q = AESTHETIC_WEIGHT * aes + SHARPNESS_WEIGHT * sharp_z - 4 * penalty + face_term(ids)
         taste = _taste(ids, mat)
         if taste is not None:
             q = (1 - TASTE_WEIGHT) * q + TASTE_WEIGHT * taste
@@ -103,6 +109,49 @@ def scores():
         data = {int(i): (float(qq), int(pp)) for i, qq, pp in zip(ids, q, pct)}
         _cache.update(key=key, data=data)
         return data
+
+
+def face_detail(photo_ids=None):
+    """{photo_id: {"closed": min eye openness of main faces or None, "sharp_z": mean face sharpness z or
+    None, "smile": max happiness}} for photos with people."""
+    from . import faces as faces_mod, facecheck
+
+    rows = db.q("SELECT photo_id, w, sharp, eyes, expr_probs FROM faces WHERE kind='person'")
+    by_photo = {}
+    for r in rows:
+        by_photo.setdefault(r["photo_id"], []).append(r)
+    out = {}
+    for pid, fs in by_photo.items():
+        widest = max(f["w"] or 0 for f in fs)
+        main = [f for f in fs if (f["w"] or 0) >= max(MAIN_FACE_SHARE * widest, MIN_MAIN_FACE)]
+        if not main:
+            continue
+        eyes = [f["eyes"] for f in main if f["eyes"] is not None]
+        sharp = [f["sharp"] for f in main if f["sharp"] is not None]
+        out[pid] = {
+            "eyes": min(eyes) if eyes else None,
+            "sharp_z": float(np.mean(facecheck.sharpness_z(sharp))) if sharp else None,
+            "smile": max(faces_mod.probability(f["expr_probs"], "happiness") for f in main),
+        }
+    return out
+
+
+def face_term(ids):
+    """Best-shot points from the faces in each photo (0 for photos without people)."""
+    from . import facecheck
+
+    detail = face_detail()
+    out = np.zeros(len(ids))
+    for k, pid in enumerate(ids.tolist()):
+        d = detail.get(int(pid))
+        if not d:
+            continue
+        if d["eyes"] is not None and d["eyes"] < facecheck.EYES_CLOSED:
+            out[k] -= EYES_WEIGHT * (facecheck.EYES_CLOSED - d["eyes"]) / facecheck.EYES_CLOSED
+        if d["sharp_z"] is not None:
+            out[k] += FACE_SHARP_WEIGHT * np.clip(d["sharp_z"], -2, 1.5)
+        out[k] += SMILE_WEIGHT * np.clip(d["smile"] - 0.3, 0, 0.7)
+    return out
 
 
 def _taste(ids, mat):

@@ -15,3 +15,4 @@ segno>=1.6
 requests>=2.28
 rawpy>=0.21                # camera RAW files (CR2, CR3, NEF, ARW, DNG, ...)
 exifread>=3.0              # metadata from RAW files
+mediapipe>=0.10.14         # eyes open or closed, for best shots and culling (optional: skipped if missing)

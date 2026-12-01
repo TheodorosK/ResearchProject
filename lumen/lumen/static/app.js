@@ -1128,6 +1128,15 @@ async function openFolderBrowser({ mode = "add", title, subfolder = "", onPick }
 // ------------------------------------------------------------------ lightbox
 const lb = { items: [], idx: 0, extra: null };
 
+// "Face soft · eyes closed or looking down" under a face, when something is off (facecheck.py).
+function faceCheckLine(p) {
+  const bad = [];
+  if (p.focus && p.focus !== "sharp") bad.push(`<span class="fc-warn">${p.focus === "soft" ? "⚠ face soft" : "face slightly soft"}</span>`);
+  if (p.eyes && p.eyes !== "eyes open") bad.push(`<span class="fc-warn">⚠ ${esc(p.eyes)}</span>`);
+  if (!bad.length && (p.focus || p.eyes)) bad.push(`<span class="fc-ok">${[p.focus === "sharp" ? "in focus" : "", p.eyes === "eyes open" ? "eyes open" : ""].filter(Boolean).join(" · ")}</span>`);
+  return bad.length ? `<small class="fc">${bad.join(" · ")}</small>` : "";
+}
+
 function openLightbox(items, idx) {
   lb.items = items;
   lb.idx = idx;
@@ -1195,7 +1204,7 @@ async function drawLightbox() {
     ${d.deep ? `<div><h4>✨ A closer description</h4><p class="lb-caption">${esc(d.deep.text)}</p></div>` : ""}
     ${d.seen && (d.seen.caption || d.seen.tags.length) ? `<div><h4>What Lumen sees</h4>${d.seen.caption ? `<p class="lb-caption">${esc(d.seen.caption)}</p>` : ""}<div class="chips">${d.seen.tags.map((t) => `<a class="chip" href="#/search?q=${encodeURIComponent(t)}">${esc(t)}</a>`).join("")}</div></div>` : ""}
     ${d.text ? `<div><h4>Text in this photo <button class="link" data-a="copytext">Copy</button></h4><pre class="lb-text">${esc(d.text)}</pre></div>` : ""}
-    ${d.people.length ? `<div><h4>People${d.people.some((p) => p.kind === "pet") ? " & pets" : ""}</h4><div class="lb-people">${d.people.map((p) => `<a class="lb-person" href="${p.id ? `#/person/${p.id}` : "#/people"}"><span class="lb-face"><img src="${faceUrl(p.face_id)}" alt="">${p.expression_emoji ? `<i title="${esc(p.expression === "happiness" ? "smiling" : p.expression)}">${p.expression_emoji}</i>` : ""}</span><span>${p.kind === "pet" ? (p.species === "dog" ? "🐶 " : "🐱 ") : ""}${p.id ? esc(p.name || "Add a name") : "Not grouped yet"}</span></a>`).join("")}</div></div>` : ""}
+    ${d.people.length ? `<div><h4>People${d.people.some((p) => p.kind === "pet") ? " & pets" : ""}</h4><div class="lb-people">${d.people.map((p) => `<a class="lb-person" href="${p.id ? `#/person/${p.id}` : "#/people"}"><span class="lb-face"><img src="${faceUrl(p.face_id)}" alt="">${p.expression_emoji ? `<i title="${esc(p.expression === "happiness" ? "smiling" : p.expression)}">${p.expression_emoji}</i>` : ""}</span><span>${p.kind === "pet" ? (p.species === "dog" ? "🐶 " : "🐱 ") : ""}${p.id ? esc(p.name || "Add a name") : "Not grouped yet"}${faceCheckLine(p)}</span></a>`).join("")}</div></div>` : ""}
     ${d.collections.length ? `<div><h4>In collections</h4><div class="chips">${d.collections.map((c) => `<a class="chip" href="#/collection/${c.id}">${esc(c.emoji || "📁")} ${esc(c.name)}</a>`).join("")}</div></div>` : ""}
     ${sim.length ? `<div><h4>Looks similar</h4><div class="lb-similar">${sim.map((s, i) => `<img src="${previewUrl(s.id)}" data-i="${i}" alt="${esc(s.name)}">`).join("")}</div></div>` : ""}
     <div class="muted" style="font-size:12px;margin-top:auto">← → to browse · Esc to close</div>`;

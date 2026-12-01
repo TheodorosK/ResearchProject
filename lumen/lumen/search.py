@@ -456,7 +456,9 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
     if u["tone"]:
         bonus = bonus + _tone_bonus(ids, u["tone"])
     labels = [u["expression"]] if u["expression"] else []
-    if felt and feel == "people":
+    if felt and feel == "both":
+        face_labels = feelings.face_prompts(positive)[2]       # faces showing it count too
+    if felt and feel in ("people", "both"):
         labels = list(dict.fromkeys(labels + face_labels))
     elif felt and feel == "photo":
         labels = []                      # the mood of the picture: faces don't decide it

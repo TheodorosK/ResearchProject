@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import autostart, config, db, deep, describe, duplicates, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, taste
+from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, taste
 from .indexer import delete_photos, preview_path, switch_model, watcher, worker
 from .vectors import index
 
@@ -519,7 +519,8 @@ def photo_detail(photo_id: int):
         "error": r["error"],
         "collections": [dict(c) for c in cols],
         "people": [_face_entry(p) for p in db.q(
-            "SELECT f.id face_id, f.x, f.y, f.w, f.h, f.expr_probs, f.kind, f.species, p.id, p.name FROM faces f "
+            "SELECT f.id face_id, f.x, f.y, f.w, f.h, f.expr_probs, f.kind, f.species, f.sharp, f.eyes, p.id, p.name "
+            "FROM faces f "
             "LEFT JOIN persons p ON p.id=f.person_id WHERE f.photo_id=? AND (p.hidden IS NULL OR p.hidden=0) "
             "ORDER BY f.x", (photo_id,))],
         "quality": quality.scores().get(photo_id, (None, None))[1],
@@ -532,7 +533,9 @@ def photo_detail(photo_id: int):
 
 
 def _face_entry(row):
-    d = {k: row[k] for k in row.keys() if k != "expr_probs"}
+    d = {k: row[k] for k in row.keys() if k not in ("expr_probs", "sharp", "eyes")}
+    if row["kind"] == "person":
+        d["focus"], d["eyes"] = facecheck.verdict(row["sharp"], row["eyes"])
     label, prob = faces.expression_of(row["expr_probs"])
     smile = faces.probability(row["expr_probs"], "happiness")
     if label and prob >= 0.5:

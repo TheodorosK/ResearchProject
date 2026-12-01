@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import config, db, embedder, faces, marks, ocr, pets, places, quality, raw
+from . import config, db, embedder, facecheck, faces, marks, ocr, pets, places, quality, raw
 from .vectors import index
 
 try:  # iPhone photos
@@ -463,6 +463,9 @@ class Indexer:
         if force:
             self.current = "Reading expressions…"
             while not self.paused and faces.score_expressions():
+                pass
+            self.current = "Checking faces: focus and eyes…"
+            while not self.paused and facecheck.run_pending(should_stop=lambda: self.paused):
                 pass
 
     def _catch_up_all(self):
