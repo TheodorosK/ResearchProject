@@ -28,8 +28,10 @@ def test_explicit_movement_overrides_the_feeling():
 
 
 def test_every_slot_label_is_a_signal():
+    from lumen import look
+
     for _, (fam, lab) in intent.SLOT_WORDS:
-        assert lab in signals.FAMILIES[fam], (fam, lab)
+        assert lab in (look.LABELS if fam == "look" else signals.FAMILIES[fam]), (fam, lab)
     for labs in intent.IMPLIED_MOVEMENT.values():
         assert all(lab in signals.FAMILIES["motion"] for lab in labs)
 

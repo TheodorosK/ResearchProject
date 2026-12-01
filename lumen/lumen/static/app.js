@@ -729,14 +729,16 @@ function intentBar(sl, parsed, params) {
     low_key: "low-key", golden_hour: "golden hour", night: "night", snow: "snow", silhouette: "silhouette", reflection: "reflection",
     frame_within_frame: "frame within a frame", leading_lines: "leading lines", symmetry: "symmetry", street: "street photography",
     documentary: "documentary", fine_art_minimalist: "fine art", architectural: "architecture", environmental_portrait: "portrait",
-    landscape: "landscape", night_noir: "noir", abstract: "abstract", still_life: "still life", action: "action" };
+    landscape: "landscape", night_noir: "noir", abstract: "abstract", still_life: "still life", action: "action",
+    monochrome: "black and white", high_contrast_bw: "high-contrast black and white", muted_tones: "muted colours",
+    vibrant: "vibrant colour", complementary: "complementary colours" };
   const pills = [];
   if (sl.subject) pills.push(["subject", "Subject", esc(sl.subject), null]);
   if (sl.feelings.length) pills.push(["feeling", "Feeling", sl.feelings.map(esc).join(", "), "feelings"]);
   if (sl.movement) pills.push(["movement", "Movement", W[sl.movement], "movement"]);
   else if (sl.implied_movement.length) pills.push(["movement", "Movement", `${sl.implied_movement.map((m) => W[m]).join(" or ")} <span class="muted">(implied)</span>`, "movement"]);
-  for (const [fam, label] of [["framing", "Framing"], ["mood", "Atmosphere"], ["comp", "Composition"], ["style", "Style"]])
-    if (sl[fam].length) pills.push([fam, label, sl[fam].map((x) => W[x] || x).join(", "), fam]);
+  for (const [fam, label] of [["framing", "Framing"], ["mood", "Atmosphere"], ["comp", "Composition"], ["style", "Style"], ["look", "Colour"]])
+    if (sl[fam] && sl[fam].length) pills.push([fam, label, sl[fam].map((x) => W[x] || x).join(", "), fam]);
   const bar = h(`<div class="intent-bar" aria-label="What Lumen understood">${pills.map(([k, label, val, drop]) =>
     `<span class="pill" data-k="${k}"><span class="muted">${label}</span> ${val}${drop ? `<button type="button" data-drop="${drop}" aria-label="Drop ${label}" title="Search without this">×</button>` : ""}</span>`).join("")}
     ${ignore.size ? `<button type="button" class="link" data-restore>Bring back ${[...ignore].join(", ")}</button>` : ""}</div>`);

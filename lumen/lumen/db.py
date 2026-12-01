@@ -175,6 +175,7 @@ MIGRATIONS = {
         "focal35": "REAL",            # focal length in 35 mm terms (or the actual focal length if unknown)
         "pick": "INTEGER NOT NULL DEFAULT 0",     # culling flag: 1 picked, -1 rejected, 0 not flagged
         "critique": "TEXT",           # JSON, see critique.py
+        "look": "TEXT",               # colour harmony and negative space labels, see look.py
         "critique_v": "INTEGER NOT NULL DEFAULT 0",            # which text readers read it, see ocr.engine_key
     },
     "persons": {

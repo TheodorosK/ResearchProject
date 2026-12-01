@@ -6,7 +6,7 @@ from datetime import datetime
 
 import numpy as np
 
-from . import colors as colour, dates, db, deep, embedder, exif, faces, feelings, intent, ocr, places, quality, signals
+from . import colors as colour, dates, db, deep, embedder, exif, faces, feelings, intent, ocr, places, quality, signals, look
 from .vectors import index
 
 # Cutoffs on a robust z-score (median/MAD of the whole library), so they hold for any model and
@@ -384,7 +384,7 @@ def _drop_slots(u, ignore):
     if sl:
         if "movement" in ignore:
             sl["movement"], sl["implied_movement"] = None, []
-        for fam in SLOT_FAMILIES:
+        for fam in SLOT_FAMILIES + ("look",):
             if fam in ignore:
                 sl[fam] = []
     return u
@@ -510,6 +510,10 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
     cam, cam_flags = exif.bonus(ids, _slot_labels(u.get("slots")), u["feelings"])
     if cam is not None:
         bonus = bonus + cam
+    # Colour and tone measured on the pixels (black and white, muted, negative space...).
+    lk, look_used = look.bonus(ids, look.wanted(u.get("slots")))
+    if lk is not None:
+        bonus = bonus + lk
     if negatives:
         # Push down photos that look like what the user excluded.
         neg = np.stack([embedder.embed_query(n) for n in negatives])
@@ -520,6 +524,13 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
         if h["id"] in moments:
             h["t"] = moments[h["id"]]
     _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits if positive else {}, slot_z, cam_flags)
+    if look_used and hits:
+        got = dict(db.q(f"SELECT id, look FROM photos WHERE id IN ({','.join('?' * len(hits))})", [h["id"] for h in hits]))
+        for h in hits:
+            for lab in look.labels_of(got.get(h["id"])):
+                if lab in look_used:
+                    word = look.WORDS[lab]
+                    h.setdefault("reasons", []).append(word[0].upper() + word[1:])
     return hits
 
 

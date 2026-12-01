@@ -355,6 +355,8 @@ def _write_meta(c, pid, meta):
         c.execute("UPDATE photos SET lat=?, lon=? WHERE id=?", (meta["lat"], meta["lon"], pid))
     if "framed" in meta:
         c.execute("UPDATE photos SET framed=? WHERE id=?", (meta["framed"], pid))
+    if "look" in meta:
+        c.execute("UPDATE photos SET look=? WHERE id=?", (meta["look"], pid))
     if "lens" in meta:
         c.execute("UPDATE photos SET lens=? WHERE id=?", (meta["lens"], pid))
     if "exposure" in meta:

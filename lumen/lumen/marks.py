@@ -162,10 +162,10 @@ def auto_keywords(photo_id: int):
 
     # plus movement, framing, atmosphere and composition labels the photo stands out for
     # ("motion:still", "comp:reflection"), written as Lumen|motion:still
-    from . import exif
+    from . import exif, look
 
-    row = db.one("SELECT exposure, focal35, taken_at, date_source FROM photos WHERE id=?", (photo_id,))
-    return (list(d["tags"]) if d else []) + signals.tags(photo_id) + (exif.tags(row) if row else [])
+    row = db.one("SELECT exposure, focal35, taken_at, date_source, look FROM photos WHERE id=?", (photo_id,))
+    return (list(d["tags"]) if d else []) + signals.tags(photo_id) + (exif.tags(row) + look.tags(row["look"]) if row else [])
 
 
 def write_all(progress=None) -> dict:

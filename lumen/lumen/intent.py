@@ -38,6 +38,13 @@ SLOT_WORDS = [
     (r"through a window|through the window|doorway|frame within (?:a|the) frame|framed by", ("comp", "frame_within_frame")),
     (r"leading lines?|converging lines", ("comp", "leading_lines")), (r"symmetry|symmetrical", ("comp", "symmetry")),
     (r"αντανάκλασ|καθρέφτισ", ("comp", "reflection")), (r"σιλουέτ", ("comp", "silhouette")),
+    # colour and tone, measured on the pixels (look.py)
+    (r"high[- ]contrast black (?:and|&) white|high[- ]contrast b&w|high[- ]contrast monochrome", ("look", "high_contrast_bw")),
+    (r"black (?:and|&) white|b&w|b/w|monochrome|greyscale|grayscale", ("look", "monochrome")),
+    (r"muted(?: colou?rs| tones)?|desaturated|pastel(?: colou?rs| tones)?|faded colou?rs", ("look", "muted_tones")),
+    (r"vibrant(?: colou?rs)?|colou?rful|saturated colou?rs", ("look", "vibrant")),
+    (r"complementary colou?rs|teal and orange|orange and teal|blue and orange|orange and blue", ("look", "complementary")),
+    (r"ασπρόμαυρ", ("look", "monochrome")), (r"πολύχρωμ", ("look", "vibrant")),
     # style
     (r"street photography|street photos?|street photographs?|street scenes?", ("style", "street")), (r"documentary|photojournalism", ("style", "documentary")),
     (r"fine art", ("style", "fine_art_minimalist")), (r"architecture|architectural|buildings?", ("style", "architectural")),
@@ -69,14 +76,14 @@ def parse(raw: str):
               style words, since they describe the subject)
     feelings  ["melancholy"]
     movement  explicit movement label or None; implied_movement: labels the feeling suggests
-    framing, mood, comp, style: lists of labels
+    framing, mood, comp, style: lists of labels; look: colour/tone labels measured on the pixels
     modifiers notes on how slots changed each other ("explicit movement overrides the feeling's")
     conversational: whether conversation was taken out (literal searches keep every word)
     """
     text = feelings.clean(raw)
     conversational = text != " ".join(raw.split())
     felt = [f for f, _ in feelings.found(text)]
-    slots = {"framing": [], "mood": [], "comp": [], "style": [], "motion": []}
+    slots = {"framing": [], "mood": [], "comp": [], "style": [], "motion": [], "look": []}
     taken = []
     for rx, (fam, lab) in _COMPILED:
         for m in rx.finditer(text):
@@ -116,4 +123,5 @@ def parse(raw: str):
     subject = (" ".join(text.split()) if literal_untouched else " ".join(words).strip(" ,")) or None
     return {"text": text, "subject": subject, "feelings": felt, "movement": movement, "implied_movement": implied,
             "framing": slots["framing"], "mood": slots["mood"], "comp": slots["comp"], "style": slots["style"],
+            "look": slots["look"],
             "modifiers": modifiers, "conversational": conversational}

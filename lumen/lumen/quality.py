@@ -44,9 +44,11 @@ def measure(im: Image.Image) -> dict:
     s = np.clip((a - lo) * (255.0 / max(hi - lo, 16.0)), 0, 255)
     lap = s[:-2, 1:-1] + s[2:, 1:-1] + s[1:-1, :-2] + s[1:-1, 2:] - 4 * s[1:-1, 1:-1]
     from .colors import palette
+    from .look import measure as look
 
     return {
         "palette": palette(im),
+        "look": look(im),
         "sharpness": _focus(lap),
         "brightness": float(a.mean()),
         "hi_clip": float((a >= 250).mean()),
