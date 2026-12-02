@@ -1,2 +1,2 @@
 """Lumen: semantic search and collections for your own photo library, fully on-device."""
-__version__ = "0.9.1"
+__version__ = "0.9.2"

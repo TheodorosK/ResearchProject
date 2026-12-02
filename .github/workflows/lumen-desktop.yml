@@ -43,6 +43,14 @@ jobs:
       - name: Build
         working-directory: lumen/packaging
         run: pyinstaller --noconfirm lumen.spec
+      - name: Smoke test (the built app starts and answers)
+        working-directory: lumen/packaging
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then exe=dist/Lumen.app/Contents/MacOS/Lumen
+          elif [ "$RUNNER_OS" = "Windows" ]; then exe=dist/Lumen/Lumen.exe
+          else exe=dist/Lumen/Lumen; fi
+          python smoke_test.py "$exe"
       - name: Package (macOS disk image)
         if: runner.os == 'macOS'
         working-directory: lumen/packaging/dist

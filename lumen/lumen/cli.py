@@ -5,7 +5,27 @@ import threading
 import webbrowser
 
 
+def _ensure_streams():
+    """The desktop app has no console (Windows .exe, macOS .app): sys.stdout and sys.stderr are None,
+    and anything that prints or sets up logging (uvicorn does) would crash. Send them to a log file."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    from pathlib import Path
+
+    home = Path(os.environ.get("LUMEN_HOME", Path.home() / ".lumen")).expanduser()
+    try:
+        home.mkdir(parents=True, exist_ok=True)
+        log = open(home / "lumen.log", "a", encoding="utf-8", buffering=1)
+    except OSError:
+        log = open(os.devnull, "w", encoding="utf-8")
+    if sys.stdout is None:
+        sys.stdout = log
+    if sys.stderr is None:
+        sys.stderr = log
+
+
 def main():
+    _ensure_streams()
     frozen = getattr(sys, "frozen", False)
     parser = argparse.ArgumentParser(prog="lumen", description="Search your photos by describing them.")
     parser.add_argument("--port", type=int, default=8765)
