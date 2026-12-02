@@ -2384,9 +2384,10 @@ async function renderMap(view, params) {
   const below = h(`<section class="section"><div class="group-head"><h3>In this area</h3><span class="sub"></span><span style="flex:1"></span><button class="link">Select all</button></div><div class="area"></div></section>`);
   view.append(mapEl, below);
   const map = L.map(mapEl, { zoomControl: true, worldCopyJump: true });
-  L.tileLayer(`https://{s}.basemaps.cartocdn.com/${isDark() ? "dark_all" : "rastertiles/voyager"}/{z}/{x}/{y}{r}.png`, {
-    maxZoom: 19, subdomains: "abcd",
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+  // OpenStreetMap's own tiles (no key needed); dark mode darkens them with a CSS filter.
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, className: "osm-tiles",
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map);
   const thumbIcon = (id, count) => L.divIcon({
     className: "map-pin",

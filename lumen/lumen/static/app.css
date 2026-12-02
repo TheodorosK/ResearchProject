@@ -807,3 +807,7 @@ textarea.input { height: auto; min-height: 72px; padding: 10px 14px; resize: ver
 button.sf-twist:hover { background: var(--surface-3); }
 .sf-n { font-size: 12px; white-space: nowrap; padding-right: 8px; }
 .folder .btn.small { flex: none; }
+
+/* Map tiles in dark mode */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .osm-tiles { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9); } }
+:root[data-theme="dark"] .osm-tiles { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9); }

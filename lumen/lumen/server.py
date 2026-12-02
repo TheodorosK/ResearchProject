@@ -43,6 +43,11 @@ async def lifespan(app):
 app = FastAPI(title="Lumen", lifespan=lifespan)
 
 
+@app.exception_handler(embedder.ModelUnavailable)
+async def model_unavailable(request: Request, exc: embedder.ModelUnavailable):
+    return JSONResponse({"detail": f"{exc} Lumen keeps trying; see Sources. Pages that need it will work once it loads."}, 503)
+
+
 @app.middleware("http")
 async def guard(request: Request, call_next):
     """Requests from other devices (phone access) need the PIN and can't do computer-only things."""

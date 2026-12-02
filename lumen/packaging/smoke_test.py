@@ -11,9 +11,43 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 
 PORT = 8790
+
+
+def search_works(timeout=900):
+    """Load the image model for real (downloading it on a fresh machine) and run a search: catches
+    builds whose model can't load on this OS (e.g. reading its files in the wrong text encoding)."""
+    end = time.time() + timeout
+    base = f"http://127.0.0.1:{PORT}"
+    while time.time() < end:
+        try:
+            with urllib.request.urlopen(base + "/api/search?q=" + urllib.parse.quote("a dog on the beach"),
+                                        timeout=600) as r:
+                json.load(r)
+            print("Search works: the model loaded.")
+            return True
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", "replace")
+            if "couldn't be loaded" in body or "failed to load" in body:
+                print("The model failed to load:", body[:2000])
+                return False
+            time.sleep(5)                      # e.g. 409 while the model is still downloading
+        except Exception:
+            time.sleep(5)
+        try:
+            with urllib.request.urlopen(base + "/api/status", timeout=5) as r:
+                st = json.load(r)
+            if str(st.get("model_state", "")).startswith("failed"):
+                print("The model failed to load:", st["model_state"])
+                return False
+        except Exception:
+            pass
+    print("Search didn't answer in time.")
+    return False
 
 
 def main(exe):
@@ -36,8 +70,8 @@ def main(exe):
                     status = json.load(r)
                 print(f"Lumen answered after {time.time() - started:.0f} s:",
                       {k: status.get(k) for k in ("version", "state")})
-                ok = True
-                return 0
+                ok = search_works()
+                return 0 if ok else 1
             except Exception:
                 time.sleep(2)
         print("Lumen did not answer. Exit code:", proc.poll())

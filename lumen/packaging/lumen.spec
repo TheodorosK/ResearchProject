@@ -22,7 +22,9 @@ for pkg in ("fastembed", "hf_xet", "rapidocr", "reverse_geocoder", "pillow_heif"
 a = Analysis(["launch.py"], pathex=[".."], datas=datas, binaries=binaries, hiddenimports=hiddenimports,
              excludes=["tkinter", "matplotlib", "torch", "pytest", "skimage"])
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Lumen", console=False,
+# UTF-8 mode: on Windows, libraries that open text files without naming an encoding (fastembed
+# reads the model's tokenizer settings that way) would otherwise use cp1252 and fail to load the model.
+exe = EXE(pyz, a.scripts, [("X utf8_mode=1", None, "OPTION")], exclude_binaries=True, name="Lumen", console=False,
           icon=str(HERE / ("icon.icns" if sys.platform == "darwin" else "icon.ico")))
 coll = COLLECT(exe, a.binaries, a.datas, name="Lumen")
 if sys.platform == "darwin":

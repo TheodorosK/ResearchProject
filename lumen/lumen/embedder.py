@@ -65,6 +65,10 @@ def register_models():
                 additional_files=list(spec.get(extra_key, []))))
 
 
+class ModelUnavailable(RuntimeError):
+    """The image model couldn't be loaded (still downloading, or failed). Pages that need it say so."""
+
+
 _downloads = {}          # model key -> bytes in the model folder when its download started
 
 
@@ -138,7 +142,7 @@ class FastEmbedder:
                 self.state = "ready"
             except Exception as e:
                 self.state = f"failed to load: {e}"
-                raise
+                raise ModelUnavailable(f"The image model couldn't be loaded ({type(e).__name__}: {e})") from e
             finally:
                 self.loading = False
                 _downloads.pop(self.key, None)

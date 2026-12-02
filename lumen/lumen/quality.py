@@ -100,8 +100,14 @@ def scores():
         ids, mat = index.snapshot()
         if not len(ids):
             return {}
-        direction = embedder.embed_queries(GOOD).mean(0) - embedder.embed_queries(BAD).mean(0)
-        aes = np.clip(_robust_z(mat @ direction), -3, 3)
+        try:
+            direction = embedder.embed_queries(GOOD).mean(0) - embedder.embed_queries(BAD).mean(0)
+            aes = np.clip(_robust_z(mat @ direction), -3, 3)
+        except embedder.ModelUnavailable:
+            aes = None                                   # until the model loads: sharpness and faces only
+        degraded = aes is None
+        if degraded:
+            aes = np.zeros(len(ids))
         tech = {r["id"]: r for r in db.q("SELECT id, sharpness, hi_clip, lo_clip FROM photos WHERE sharpness IS NOT NULL")}
         sharp = np.array([np.log1p(tech[i]["sharpness"]) if i in tech else np.nan for i in ids.tolist()])
         have = ~np.isnan(sharp)
@@ -123,7 +129,7 @@ def scores():
         order = q.argsort().argsort()
         pct = np.round(100 * order / max(len(q) - 1, 1)).astype(int)
         data = {int(i): (float(qq), int(pp)) for i, qq, pp in zip(ids, q, pct)}
-        _cache.update(key=key, data=data)
+        _cache.update(key=None if degraded else key, data=data)
         return data
 
 
