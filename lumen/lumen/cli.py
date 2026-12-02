@@ -8,6 +8,13 @@ import webbrowser
 def _ensure_streams():
     """The desktop app has no console (Windows .exe, macOS .app): sys.stdout and sys.stderr are None,
     and anything that prints or sets up logging (uvicorn does) would crash. Send them to a log file."""
+    # Windows consoles and redirected output default to a legacy code page that has no ✨ or 📱:
+    # never let a message crash Lumen.
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     if sys.stdout is not None and sys.stderr is not None:
         return
     from pathlib import Path
