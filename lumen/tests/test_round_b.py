@@ -166,7 +166,7 @@ def test_descriptions_have_a_shape():
 def test_photo_detail_includes_description(client):
     pid = by_name(client)["plain_0.jpg"]["id"]
     seen = client.get(f"/api/photos/{pid}").json()["seen"]
-    assert set(seen) == {"tags", "caption"}
+    assert {"tags", "caption"} <= set(seen)
 
 
 def test_palette_and_colour_search(client):

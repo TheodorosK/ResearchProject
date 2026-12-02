@@ -167,6 +167,19 @@ def _title(members, ids_pos, Z_cols):
     return " · ".join(words or ["Kindred photos"])
 
 
+SAME_SCENE = 0.90          # image similarity above which two photos are copies or shots of one scene
+
+
+def _distinct(order, mat, bar=SAME_SCENE):
+    """Keep the first of each set of copies and near-identical shots (same scene, a burst, a photo
+    imported twice): an essay is a sequence of different pictures."""
+    kept = []
+    for i in order:
+        if not kept or float((mat[kept] @ mat[i]).max()) < bar:
+            kept.append(i)
+    return np.array(kept, dtype=int)
+
+
 def essays(min_size=8, max_size=25, coherence=0.55, min_days=3):
     """Groups of photos from at least three different days that share a look and a feeling, not
     already in a collection. Each: {"title", "photo_ids", "days"}."""
@@ -202,7 +215,9 @@ def essays(min_size=8, max_size=25, coherence=0.55, min_days=3):
         if len(idx) < min_size:
             continue
         sims = F[idx] @ C[j]
-        idx = idx[np.argsort(-sims)][:max_size]
+        idx = _distinct(idx[np.argsort(-sims)], mat)[:max_size]
+        if len(idx) < min_size:
+            continue
         sims = F[idx] @ C[j]
         if float(np.mean(sims)) < coherence:
             continue

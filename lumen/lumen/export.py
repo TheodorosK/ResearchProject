@@ -189,8 +189,13 @@ def alt_text(photo_id, with_place=True):
     """A one-sentence description for screen readers: who or what, doing what, where, when."""
     from . import deep
 
+    from . import seen
+
     d = deep.get(photo_id)
-    if d and d.get("text"):
+    own = seen.caption(photo_id)
+    if own:
+        text = own                                        # the caption you wrote
+    elif d and d.get("text"):
         first = re.split(r"(?<=[.!?])\s", d["text"].strip())[0]
         text = first if len(first) <= 220 else first[:217].rsplit(" ", 1)[0] + "…"
     else:

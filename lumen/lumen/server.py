@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, signals, taste, exif, vibe, critique, insights, zine, export, echoes, look, calibration
+from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, signals, taste, exif, vibe, critique, insights, zine, export, echoes, look, calibration, seen, pixels
 from .indexer import delete_photos, preview_path, switch_model, watcher, worker
 from .vectors import index
 
@@ -122,7 +122,9 @@ def collection_or_404(cid: int):
 
 def collection_photo_ids(c) -> list[int]:
     if c["kind"] == "smart":
-        return [h["id"] for h in search.text_search(c["query"] or "", limit=500, min_z=search.TIER_GOOD, min_count=0)]
+        gone = taste.rejected_for(c["query"] or "")
+        return [h["id"] for h in search.text_search(c["query"] or "", limit=500, min_z=search.TIER_GOOD, min_count=0)
+                if h["id"] not in gone]
     return [
         r["photo_id"]
         for r in db.q(
@@ -585,20 +587,49 @@ def photo_preview(photo_id: int):
     return FileResponse(p, media_type="image/webp", headers={"Cache-Control": "public, max-age=604800"})
 
 
+class SeenFixIn(BaseModel):
+    tag: str = Field(min_length=1, max_length=60)
+    verdict: int = Field(ge=-1, le=1)      # 1 it shows this, -1 it doesn't, 0 forget
+
+
+class SeenCaptionIn(BaseModel):
+    text: str = Field(default="", max_length=300)
+
+
+@app.post("/api/photos/{photo_id}/seen")
+def fix_seen(photo_id: int, body: SeenFixIn):
+    """Correct 'What Lumen sees': add a tag, remove one (style labels as 'style:street'), or undo."""
+    if not db.one("SELECT 1 FROM photos WHERE id=?", (photo_id,)):
+        raise HTTPException(404, "No such photo")
+    seen.set_fix(photo_id, body.tag, body.verdict)
+    return {"seen": describe.describe(photo_id), "style": signals.spectrum(photo_id)}
+
+
+@app.put("/api/photos/{photo_id}/seen/caption")
+def fix_seen_caption(photo_id: int, body: SeenCaptionIn):
+    """Your own description of the photo (empty to go back to Lumen's)."""
+    if not db.one("SELECT 1 FROM photos WHERE id=?", (photo_id,)):
+        raise HTTPException(404, "No such photo")
+    seen.set_caption(photo_id, body.text)
+    return {"seen": describe.describe(photo_id)}
+
+
 @app.get("/api/photos/{photo_id}/original")
 def photo_original(photo_id: int):
     r = photo_or_404(photo_id)
     path = r["path"]
     if not os.path.exists(path):
         raise HTTPException(410, "The original file has moved or been deleted")
-    if r["kind"] == "video" or os.path.splitext(path)[1].lower() in BROWSER_FRIENDLY:
+    edited = pixels.edited_version(path)              # the photo as edited in Apple Photos
+    if edited and os.path.splitext(edited)[1].lower() in BROWSER_FRIENDLY:
+        return FileResponse(edited, headers={"Cache-Control": "private, max-age=3600"})
+    if r["kind"] == "video" or (not edited and os.path.splitext(path)[1].lower() in BROWSER_FRIENDLY):
         return FileResponse(path, headers={"Cache-Control": "private, max-age=3600"})
-    # HEIC/TIFF/RAW: browsers can't show these, so convert on the fly.
+    # HEIC/TIFF/RAW: browsers can't show these, so convert on the fly (colour-managed to sRGB).
     if raw.is_raw(path):
         im = raw.open_image(path, raw.metadata(path))
     else:
-        with Image.open(path) as src:
-            im = ImageOps.exif_transpose(src).convert("RGB")
+        im = pixels.open_rgb(path)
     im.thumbnail((2560, 2560))
     buf = io.BytesIO()
     im.save(buf, "JPEG", quality=90)
@@ -765,7 +796,7 @@ def do_search(
     sort: str = "relevance", like: str | None = None, dislike: str | None = None, colors: str | None = None,
     remember: bool = False, deep: bool = False, copies: bool | None = None,
     camera: str | None = None, lens: str | None = None, date_from: str | None = None, date_to: str | None = None,
-    feel: str = "both", ignore: str | None = None,
+    feel: str = "both", ignore: str | None = None, rejected: bool = False,
 ):
     require_model()
     ignored = tuple(x for x in (ignore or "").split(",") if x in ("feelings", "movement", "framing", "mood", "comp", "style"))
@@ -778,6 +809,11 @@ def do_search(
                                                                     camera, lens, date_from, date_to),
                               like=like_ids, dislike=dislike_ids, colors=_hex_param(colors), feel=feel,
                               ignore=ignored)
+    # Photos you said 👎 to for this search stay out of it (unless you ask to see them).
+    gone = taste.rejected_for(q) - set(like_ids)
+    n_rejected = sum(1 for h in hits if h["id"] in gone)
+    if gone and not rejected:
+        hits = [h for h in hits if h["id"] not in gone]
     hidden = 0
     if not (copies if copies is not None else not config.COLLAPSE_COPIES):
         # The same picture saved several times would otherwise fill the top of the results.
@@ -798,7 +834,7 @@ def do_search(
                                              "part_spot_on": search.PART_SPOT_ON, "part_strong": search.PART_STRONG},
                                    "like": like_ids, "dislike": dislike_ids},
             "items": _with_copy_names(hydrate(hits)), "indexed": len(index), "deep": looked,
-            "hidden_copies": hidden}
+            "hidden_copies": hidden, "rejected": n_rejected}
 
 
 def _with_copy_names(items):
@@ -878,6 +914,12 @@ class FeedbackIn(BaseModel):
     verdict: int = Field(ge=-1, le=1)      # 1 = 👍, -1 = 👎, 0 = taken back
 
 
+class FeedbackManyIn(BaseModel):
+    q: str = Field(max_length=300)
+    photo_ids: list[int] = Field(max_length=5000)
+    verdict: int = Field(ge=-1, le=1)
+
+
 @app.post("/api/feedback")
 def search_feedback(body: FeedbackIn):
     """Remember a 👍/👎 on a search result, so Lumen can learn your taste from it."""
@@ -885,6 +927,13 @@ def search_feedback(body: FeedbackIn):
         raise HTTPException(404, "No such photo")
     taste.record_feedback(body.photo_id, body.q, body.verdict)
     return {"ok": True}
+
+
+@app.post("/api/feedback/many")
+def search_feedback_many(body: FeedbackManyIn):
+    """👍/👎 several results of a search at once."""
+    taste.record_feedback(body.photo_ids, body.q, body.verdict)
+    return {"ok": True, "n": len(body.photo_ids)}
 
 
 @app.get("/api/calibration")

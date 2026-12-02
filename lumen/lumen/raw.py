@@ -124,7 +124,9 @@ def open_image(path, meta=None):
             else:
                 im = Image.fromarray(th.data)
             if max(im.size) >= MIN_PREVIEW:
-                return im.convert("RGB")
+                from . import pixels
+
+                return pixels.to_srgb(im, im.info.get("icc_profile"))
         # No usable preview: develop it (LibRaw applies the camera's orientation itself).
         rgb = r.postprocess(half_size=True, use_camera_wb=True, output_bps=8, no_auto_bright=False)
     return Image.fromarray(rgb).convert("RGB")

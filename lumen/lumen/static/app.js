@@ -139,11 +139,69 @@ function renderTray() {
   for (const a of state.trayActions) add(a.label, a.icon, () => a.run(ids()), a.cls || "");
   add("Add to collection", I.collection, () => openAddToCollection(ids()), state.target ? "" : "primary");
   add("Favourite", I.heart, async () => { const items = [...state.selection.values()]; if (await toggleFavourite(items, !items.every((i) => i.fav))) toast(items.every((i) => i.fav) ? "Added to favourites ♥" : "Removed from favourites"); });
+  add("Rate", "★", () => openRate([...state.selection.values()]));
+  if (!state.trayActions.some((a) => a.verdict)) {
+    add("Pick", "👍", async () => { const items = [...state.selection.values()]; if (await setMarks(items, { pick: 1 })) toast(`Picked ${plural(items.length, "photo")}`, { action: "Show picks", onAction: () => go("#/library?pick=1") }); });
+    add("Reject", "👎", async () => { const items = [...state.selection.values()]; if (await setMarks(items, { pick: -1 })) toast(`Rejected ${plural(items.length, "photo")}`, { action: "Show rejects", onAction: () => go("#/library?pick=-1") }); });
+  }
   add("Tag", I.tag, () => openTagger([...state.selection.values()]));
   add("Describe", "✨", () => describePhotos({ photo_ids: ids() }, `${ids().length} selected`));
   add("More like these", I.similar, () => go(`#/like?ids=${ids().slice(0, 60).join(",")}`));
   add("Export", I.download, () => openExport(ids(), `${ids().length} photos`));
   add("Sequence", "📖", () => go(`#/zine?ids=${ids().slice(0, 60).join(",")}&title=${encodeURIComponent("Series")}`));
+}
+
+// ------------------------------------------------------------------ what Lumen sees, with your corrections
+function styleLegend(style) {
+  return style.map((x) => `<span class="style-item">${esc(x.name)} ${x.percent}%<button class="unstyle" data-unstyle="${esc(x.label)}" title="Not ${esc(x.name.toLowerCase())}: remove this style from the photo" aria-label="Remove ${esc(x.name)}">✕</button></span>`).join(" · ");
+}
+
+function drawSeen(box, photoId, seen, editing) {
+  const chip = (t, cls = "") => editing
+    ? `<span class="chip ${cls}">${esc(t)}<button data-seen-no="${esc(t)}" title="Not in this photo" aria-label="Remove ${esc(t)}">✕</button></span>`
+    : `<a class="chip ${cls}" href="#/search?q=${encodeURIComponent(t)}"${cls ? ' title="You added this"' : ""}>${esc(t)}</a>`;
+  const mine = new Set(seen.mine || []);
+  box.innerHTML = `<h4>What Lumen sees <button class="link" data-seen-edit>${editing ? "Done" : "Edit"}</button></h4>
+    ${editing
+      ? `<input class="input seen-caption" maxlength="300" placeholder="Describe the photo in your words" value="${esc(seen.caption_edited ? seen.caption : "")}" aria-label="Caption">
+         <p class="muted" style="margin:4px 0 8px;font-size:12px">${seen.caption_edited ? `<button class="link" data-seen-caption-reset>Use Lumen's description</button>` : `Lumen says: “${esc(seen.caption || "nothing yet")}”. Press Enter to save yours.`}</p>`
+      : seen.caption ? `<p class="lb-caption">${esc(seen.caption)}${seen.caption_edited ? ' <span class="muted" style="font-size:12px">· your words</span>' : ""}</p>` : ""}
+    <div class="chips">${seen.tags.map((t) => chip(t, mine.has(t) ? "mine" : "")).join("")}
+      ${editing ? `<input class="chip-input" placeholder="+ add what you see" maxlength="60" aria-label="Add a tag">` : ""}</div>
+    ${seen.learned?.length ? `<div class="chips" style="margin-top:6px"><span class="muted" style="font-size:12px">Looks like your</span>${seen.learned.map((t) => `<button class="chip learned" data-seen-yes="${esc(t)}" title="Lumen learned this from photos you tagged. Click to confirm.">${esc(t)}? ✓</button>`).join("")}</div>` : ""}
+    ${editing && seen.removed?.length ? `<div class="chips" style="margin-top:6px"><span class="muted" style="font-size:12px">Removed</span>${seen.removed.map((t) => `<button class="chip removed" data-seen-undo="${esc(t)}" title="Put it back">${esc(t)} ↺</button>`).join("")}</div>` : ""}
+    ${editing ? `<p class="muted" style="font-size:12px;margin:6px 0 0">Your corrections teach Lumen: tags move towards the photos you confirm, so other photos are described better, and searches trust what you said.</p>` : ""}`;
+  const send = async (tag, verdict) => {
+    const r = await api(`/api/photos/${photoId}/seen`, { method: "POST", body: { tag, verdict } }).catch(fail);
+    if (r) drawSeen(box, photoId, r.seen, editing);
+  };
+  $("[data-seen-edit]", box).onclick = (e) => { e.stopPropagation(); drawSeen(box, photoId, seen, !editing); if (!editing) setTimeout(() => $(".chip-input", box)?.focus(), 20); };
+  $$("[data-seen-no]", box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); send(b.dataset.seenNo, mine.has(b.dataset.seenNo) ? 0 : -1); }));
+  $$("[data-seen-undo]", box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); send(b.dataset.seenUndo, 0); }));
+  $$("[data-seen-yes]", box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); send(b.dataset.seenYes, 1); }));
+  const add = $(".chip-input", box);
+  if (add) add.onkeydown = (e) => {
+    if (e.isComposing) return;
+    if (e.key === "Enter" && add.value.trim()) { e.preventDefault(); send(add.value.trim(), 1); }
+    e.stopPropagation();                                  // arrows and letters type here, not browse photos
+  };
+  const cap = $(".seen-caption", box);
+  const saveCaption = async (text) => {
+    const r = await api(`/api/photos/${photoId}/seen/caption`, { method: "PUT", body: { text } }).catch(fail);
+    if (r) {
+      drawSeen(box, photoId, r.seen, editing);
+      toast(text ? "Description saved" : "Back to Lumen's description");
+      const alt = box.parentElement?.querySelector("[data-alt-text]");     // the alt text follows your words
+      if (alt) api(`/api/photos/${photoId}/alt`).then((a) => { alt.textContent = a.alt; }).catch(() => {});
+    }
+  };
+  if (cap) cap.onkeydown = (e) => {
+    if (e.isComposing) return;
+    if (e.key === "Enter") { e.preventDefault(); saveCaption(cap.value.trim()); }
+    e.stopPropagation();
+  };
+  const reset = $("[data-seen-caption-reset]", box);
+  if (reset) reset.onclick = (e) => { e.stopPropagation(); saveCaption(""); };
 }
 
 // ------------------------------------------------------------------ favourites, ratings, tags
@@ -153,6 +211,43 @@ function approveFromSearch(ids) {
   for (const id of ids.slice(0, 200)) api("/api/feedback", { method: "POST", body: { q: ctx.q, photo_id: id, verdict: 1 } }).catch(() => {});
 }
 
+// 👍/👎 for the selected results of a search. 👎 takes them out of this search for good (a chip
+// brings them back); 👍 keeps them and teaches Lumen what you meant.
+function searchVerdictActions(q) {
+  const send = (ids, verdict) => api("/api/feedback/many", { method: "POST", body: { q, photo_ids: ids, verdict } });
+  return [
+    { label: "Good match", icon: "👍", verdict: true, run: async (ids) => {
+      try { await send(ids, 1); } catch (e) { return fail(e); }
+      clearSelection();
+      toast(`Marked ${plural(ids.length, "good match", "good matches")} for “${esc(q)}”`);
+    } },
+    { label: "Not a match", icon: "👎", verdict: true, run: async (ids) => {
+      try { await send(ids, -1); } catch (e) { return fail(e); }
+      clearSelection();
+      toast(`Removed ${plural(ids.length, "photo")} from “${esc(q)}”`, { action: "Undo", onAction: async () => { await send(ids, 0).catch(fail); route(); } });
+      route();
+    } },
+  ];
+}
+
+// Star rating for several photos at once.
+function openRate(items) {
+  const m = openModal(`
+    <div class="modal-head"><div><h2>Rate ${plural(items.length, "photo")}</h2><p>Click a star, or press 1–5 (0 clears).</p></div>
+      <button class="icon-btn" data-close aria-label="Close">${I.close}</button></div>
+    <div class="modal-body"><div class="stars big" role="radiogroup" aria-label="Rating">${[1, 2, 3, 4, 5].map((n) => `<button data-star="${n}" aria-label="${n} star${n > 1 ? "s" : ""}">★</button>`).join("")}</div></div>
+    <div class="modal-foot"><button class="btn ghost" data-star="0">Clear rating</button><button class="btn" data-close>Cancel</button></div>`);
+  const rate = async (n) => {
+    if (await setMarks(items, { rating: n })) { m.close(); toast(n ? `Rated ${plural(items.length, "photo")} ${"★".repeat(n)}` : `Cleared the rating of ${plural(items.length, "photo")}`); }
+  };
+  const stars = $$(".stars button", m.el);
+  stars.forEach((b) => (b.onmouseenter = () => stars.forEach((x) => x.classList.toggle("on", Number(x.dataset.star) <= Number(b.dataset.star)))));
+  m.el.addEventListener("click", (e) => { const n = e.target.closest("[data-star]")?.dataset.star; if (n != null) rate(Number(n)); });
+  m.el.addEventListener("keydown", (e) => { if (/^[0-5]$/.test(e.key)) { e.preventDefault(); rate(Number(e.key)); } });
+  m.el.tabIndex = -1;
+  m.el.focus();
+}
+
 async function setMarks(items, change) {
   try {
     await api("/api/photos/marks", { method: "POST", body: { photo_ids: items.map((i) => i.id), ...change } });
@@ -160,6 +255,7 @@ async function setMarks(items, change) {
     for (const it of items) {
       if (change.favorite !== undefined) it.fav = change.favorite;
       if (change.rating !== undefined) it.rating = change.rating;
+      if (change.pick !== undefined) it.pick = change.pick;
       $$(`.tile[data-id="${it.id}"]`).forEach((t) => {
         if (change.favorite === undefined) return;
         $("[data-act=fav]", t)?.classList.toggle("on", change.favorite);
@@ -545,7 +641,7 @@ async function renderSearch(view, params) {
   const title = params.get("title");
   $("#top-search-input").value = title ? "" : q;
   const filters = new URLSearchParams();
-  for (const k of ["year_from", "year_to", "folder_id", "sort", "like", "dislike", "colors", "deep", "copies", "feel", "ignore", ...GEAR_KEYS]) if (params.get(k)) filters.set(k, params.get(k));
+  for (const k of ["year_from", "year_to", "folder_id", "sort", "like", "dislike", "colors", "deep", "copies", "feel", "ignore", "rejected", ...GEAR_KEYS]) if (params.get(k)) filters.set(k, params.get(k));
   const head = h(`<div class="search-head fade-in">
       <div class="search-top"><h1 class="search-title">${title ? `${esc(title)}` : q ? `<q>${esc(q)}</q>` : "By colour"}</h1><div class="row-actions"></div></div>
       <div class="filters"></div>
@@ -605,7 +701,7 @@ async function renderSearch(view, params) {
   saveBtn.onclick = () => openCollectionEditor({ kind: "smart", query: q, name: title || q.replace(/^./, (c) => c.toUpperCase()) });
   const selAll = h('<button class="btn small">Select all</button>');
   const cullBtn = h(`<button class="btn small" title="Pick and reject these photos with the keyboard">✓ Cull</button>`);
-  cullBtn.onclick = () => openCull(res.items, title || q || "Search");
+  cullBtn.onclick = () => openCull(res.items, title || q || "Search", q ? { q } : null);
   $(".row-actions", head).append(selAll, saveBtn, cullBtn);
   if (q && !title) {
     // Pin it to the home page so it's one click away next time.
@@ -646,6 +742,11 @@ async function renderSearch(view, params) {
     c.onclick = () => setParam("copies", params.get("copies") ? "" : "1");
     f.append(c);
   }
+  if (res.rejected || params.get("rejected")) {
+    const c = h(`<span class="chip" title="Photos you marked 👎 Not a match for this search">${params.get("rejected") ? `Showing ${res.rejected} you rejected ✕` : `👎 ${res.rejected} rejected · show`}</span>`);
+    c.onclick = () => setParam("rejected", params.get("rejected") ? "" : "1");
+    f.append(c);
+  }
   if (res.deep) {
     const note = h(`<span class="chip" title="Show the usual order">✨ Top ${res.deep} re-ordered by a closer look ✕</span>`);
     note.onclick = () => setParam("deep", "");
@@ -663,6 +764,7 @@ async function renderSearch(view, params) {
   const like = new Set(res.parsed.like), dislike = new Set(res.parsed.dislike);
   // Favourites, 4-5 stars and collections made from a search naming a feeling teach Lumen that feeling.
   state.searchContext = res.parsed.feelings?.length ? { q, view: "search" } : null;
+  if (q) state.trayActions = searchVerdictActions(q);
   const feedback = {
     like, dislike,
     toggle: (id, act) => {
@@ -1610,17 +1712,34 @@ async function drawLightbox() {
     ${it.kind !== "video" ? `<details class="critique"><summary><h4 style="display:inline">Critique & edit suggestions</h4> ${helpQ("04-studio-and-critique#critique")}</summary><div class="crit-body muted">Looking…</div></details>` : ""}
     ${d.echoes ? `<div class="lb-echoes"><h4>Echoes across time (${d.echoes}) ${helpQ("04-studio-and-critique#echoes")}</h4><p class="muted" style="margin:0 0 6px">The same spot, photographed again on another day. Click one to compare.</p><div class="echo-thumbs" data-echoes="${it.id}"></div></div>` : ""}
     ${it.parts ? `<div><h4>Why it matched ${helpQ("02-emotion-movement-search#tiers")}</h4>${partBars(it.parts)}</div>` : ""}
-    ${d.style?.length ? `<div><h4>Style</h4><div class="spectrum">${d.style.map((x) => `<span style="flex:${x.percent}" title="${esc(x.name)} ${x.percent}%"></span>`).join("")}</div><p class="muted spectrum-legend">${d.style.map((x) => `${esc(x.name)} ${x.percent}%`).join(" · ")}</p>${d.lineage?.length ? `<div class="chips">${d.lineage.map((x) => `<span class="chip small" title="Visual tradition">◐ ${esc(x.name)}</span>`).join("")}</div>` : ""}</div>` : ""}
+    ${d.style?.length ? `<div data-style-box><h4>Style</h4><div class="spectrum">${d.style.map((x) => `<span style="flex:${x.percent}" title="${esc(x.name)} ${x.percent}%"></span>`).join("")}</div><p class="muted spectrum-legend">${styleLegend(d.style)}</p>${d.lineage?.length ? `<div class="chips">${d.lineage.map((x) => `<span class="chip small" title="Visual tradition">◐ ${esc(x.name)}</span>`).join("")}</div>` : ""}</div>` : ""}
     ${d.lumen_tags?.length ? `<div><h4>Lumen sees <span class="muted" style="font-weight:400">(automatic, kept apart from your tags)</span></h4><div class="chips">${d.lumen_tags.map((t) => `<span class="chip small lumen-tag">${esc(t)}</span>`).join("")}</div></div>` : ""}
     ${d.deep ? `<div><h4>✨ A closer description</h4><p class="lb-caption">${esc(d.deep.text)}</p></div>` : ""}
-    ${d.alt ? `<div><h4>Alt text <button class="link" data-copy-alt title="Copy for a post or a website">Copy</button></h4><p class="lb-caption muted">${esc(d.alt)}</p></div>` : ""}
-    ${d.seen && (d.seen.caption || d.seen.tags.length) ? `<div><h4>What Lumen sees</h4>${d.seen.caption ? `<p class="lb-caption">${esc(d.seen.caption)}</p>` : ""}<div class="chips">${d.seen.tags.map((t) => `<a class="chip" href="#/search?q=${encodeURIComponent(t)}">${esc(t)}</a>`).join("")}</div></div>` : ""}
+    ${d.alt ? `<div><h4>Alt text <button class="link" data-copy-alt title="Copy for a post or a website">Copy</button></h4><p class="lb-caption muted" data-alt-text>${esc(d.alt)}</p></div>` : ""}
+    ${d.seen ? `<div class="seen-box" data-seen-box></div>` : ""}
     ${d.text ? `<div><h4>Text in this photo <button class="link" data-a="copytext">Copy</button></h4><pre class="lb-text">${esc(d.text)}</pre></div>` : ""}
     ${d.people.length ? `<div><h4>People${d.people.some((p) => p.kind === "pet") ? " & pets" : ""}</h4><div class="lb-people">${d.people.map((p) => `<a class="lb-person" href="${p.id ? `#/person/${p.id}` : "#/people"}"><span class="lb-face"><img src="${faceUrl(p.face_id)}" alt="">${p.expression_emoji ? `<i title="${esc(p.expression === "happiness" ? "smiling" : p.expression)}">${p.expression_emoji}</i>` : ""}</span><span>${p.kind === "pet" ? (p.species === "dog" ? "🐶 " : "🐱 ") : ""}${p.id ? esc(p.name || "Add a name") : "Not grouped yet"}${faceCheckLine(p)}</span></a>`).join("")}</div></div>` : ""}
     ${d.collections.length ? `<div><h4>In collections</h4><div class="chips">${d.collections.map((c) => `<a class="chip" href="#/collection/${c.id}">${esc(c.emoji || "📁")} ${esc(c.name)}</a>`).join("")}</div></div>` : ""}
     ${sim.length ? `<div><h4>Looks similar</h4><div class="lb-similar">${sim.map((s, i) => `<img src="${previewUrl(s.id)}" data-i="${i}" alt="${esc(s.name)}">`).join("")}</div></div>` : ""}
     <div class="muted" style="font-size:12px;margin-top:auto">← → to browse · Esc to close</div>`;
+  const seenBox = $("[data-seen-box]", side);
+  if (seenBox) drawSeen(seenBox, it.id, d.seen, false);
   side.onclick = async (e) => {
+    const unstyle = e.target.closest("[data-unstyle]")?.dataset.unstyle;
+    if (unstyle) {
+      const r = await api(`/api/photos/${it.id}/seen`, { method: "POST", body: { tag: `style:${unstyle}`, verdict: -1 } }).catch(fail);
+      if (r) {
+        d.style = r.style;
+        const box = $("[data-style-box]", side);
+        $(".spectrum", box).innerHTML = r.style.map((x) => `<span style="flex:${x.percent}" title="${esc(x.name)} ${x.percent}%"></span>`).join("");
+        $(".spectrum-legend", box).innerHTML = styleLegend(r.style);
+        toast("Noted: not that style. Lumen won't show it for this photo.", { action: "Undo", onAction: async () => {
+          const u = await api(`/api/photos/${it.id}/seen`, { method: "POST", body: { tag: `style:${unstyle}`, verdict: 0 } }).catch(fail);
+          if (u) { $(".spectrum", box).innerHTML = u.style.map((x) => `<span style="flex:${x.percent}"></span>`).join(""); $(".spectrum-legend", box).innerHTML = styleLegend(u.style); }
+        } });
+      }
+      return;
+    }
     const a = e.target.closest("[data-a]")?.dataset.a;
     const simImg = e.target.closest(".lb-similar img");
     if (simImg) { openLightbox(sim, Number(simImg.dataset.i)); return; }
@@ -1985,7 +2104,9 @@ async function renderPerson(view, id) {
       </div>
       <div class="row-actions"></div></section>`);
   const input = $(".name-input", head);
-  const save = async () => {
+  let saving = null;
+  const save = () => (saving ||= saveName().finally(() => { saving = null; }));
+  const saveName = async () => {
     const name = input.value.trim();
     if (name === (p.name || "")) return;
     try {
@@ -2005,7 +2126,11 @@ async function renderPerson(view, id) {
       } else fail(e);
     }
   };
-  input.onkeydown = (e) => { if (e.key === "Enter") input.blur(); if (e.key === "Escape") { input.value = p.name || ""; input.blur(); } };
+  input.onkeydown = (e) => {
+    if (e.isComposing) return;                       // Enter that confirms an accented letter or IME text
+    if (e.key === "Enter") { e.preventDefault(); save().then(() => input.blur()); }
+    if (e.key === "Escape") { input.value = p.name || ""; input.blur(); }
+  };
   input.onblur = save;
   const actions = $(".row-actions", head);
   const btn = (label, icon, fn) => { const b = h(`<button class="btn small">${icon} ${label}</button>`); b.onclick = fn; actions.append(b); };
@@ -2473,19 +2598,29 @@ function faceCropStyle(f, it) {
   return `background-image:url('/api/photos/${it.id}/original');background-size:${100 / side}% auto;background-position:${px}% ${py}%`;
 }
 
-async function openCull(allItems, title = "Cull") {
+// ctx = { q } when culling the results of a search: a rejected photo also leaves that search.
+async function openCull(allItems, title = "Cull", ctx = null) {
   const items = allItems.filter((i) => i.kind !== "video");
   if (!items.length) return toast("Nothing to cull here.");
   const info = new Map();
   const loadInfo = (ids) => api("/api/cull/info", { method: "POST", body: { ids } })
     .then((r) => r.items.forEach((x) => info.set(x.id, x))).catch(() => {});
   await loadInfo(items.map((i) => i.id).slice(0, 5000));
-  let filter = "all", idx = 0, compare = 0, faces = false;
+  let filter = "all", idx = 0, compare = 0, faces = false, anchor = null, leftSearch = 0;
+  const chosen = new Set();               // photos picked out in the strip (Shift/⌘-click) to mark together
   const el = h(`<div class="cull" role="dialog" aria-label="Cull">
       <div class="cull-top"><strong class="cull-title"></strong><span class="cull-count muted"></span>
         <span class="seg cull-filter">${["all", "picked", "rejected", "unflagged"].map((f) => `<button type="button" data-f="${f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</span>
         <span class="cull-tools"><button type="button" class="btn small" data-a="compare">Compare</button><button type="button" class="btn small" data-a="faces">Faces</button><button type="button" class="btn small" data-a="help">Keys</button><button type="button" class="icon-btn" data-a="close" aria-label="Close">${I.close || "✕"}</button></span></div>
       <div class="cull-stage"></div>
+      <div class="cull-actions">
+        <span class="cull-chosen muted"></span>
+        <span class="cull-rate" role="group" aria-label="Rating">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-rate="${n}" title="${n} star${n > 1 ? "s" : ""} (${n})">★</button>`).join("")}</span>
+        <button type="button" class="btn small cull-pick" data-m="pick" title="Pick (P)">👍 Pick</button>
+        <button type="button" class="btn small cull-reject" data-m="reject" title="${ctx ? "Reject: also removes it from this search" : "Reject"} (X)">👎 ${ctx ? "Not a match" : "Reject"}</button>
+        <button type="button" class="btn small" data-m="clear" title="Clear the flag (U)">Clear</button>
+        <button type="button" class="btn small" data-m="all" title="Select every photo in the strip">Select all</button>
+      </div>
       <div class="cull-keys" hidden>${CULL_KEYS.map(([k, v]) => `<span><kbd>${k}</kbd> ${v}</span>`).join("")}</div>
       <div class="cull-strip"></div></div>`);
   $(".cull-title", el).textContent = title;
@@ -2521,18 +2656,53 @@ async function openCull(allItems, title = "Cull") {
     stage.innerHTML = shown.map((it, k) => pane(it, k === 0)).join("");
     $$(".cull-pane", stage).forEach((p, k) => (p.onclick = () => { idx += k; draw(); }));
     $(".cull-count", el).textContent = `${idx + 1} / ${list.length}${filter === "all" ? "" : ` ${filter}`} · ✓ ${items.filter((i) => i.pick === 1).length} · ✕ ${items.filter((i) => i.pick === -1).length}`;
-    strip.innerHTML = list.map((it, k) => `<button type="button" class="cull-thumb ${k === idx ? "current" : ""} ${it.pick === 1 ? "pick" : it.pick === -1 ? "reject" : ""}" data-k="${k}"><img src="${previewUrl(it.id)}" alt="" loading="lazy"></button>`).join("");
-    $$(".cull-thumb", strip).forEach((b) => (b.onclick = () => { idx = Number(b.dataset.k); draw(); }));
+    strip.innerHTML = list.map((it, k) => `<button type="button" class="cull-thumb ${k === idx ? "current" : ""} ${chosen.has(it.id) ? "chosen" : ""} ${it.pick === 1 ? "pick" : it.pick === -1 ? "reject" : ""}" data-k="${k}"><img src="${previewUrl(it.id)}" alt="" loading="lazy"></button>`).join("");
+    $$(".cull-thumb", strip).forEach((b) => (b.onclick = (e) => {
+      const k = Number(b.dataset.k);
+      if (e.shiftKey && anchor != null) {           // a range, from the last one clicked
+        const [a, z] = anchor < k ? [anchor, k] : [k, anchor];
+        list.slice(a, z + 1).forEach((it) => chosen.add(it.id));
+      } else if (e.metaKey || e.ctrlKey || e.shiftKey) {
+        const id = list[k].id;
+        chosen.has(id) ? chosen.delete(id) : chosen.add(id);
+        anchor = k;
+      } else { idx = k; anchor = k; }
+      draw();
+    }));
+    const n = chosen.size;
+    $(".cull-chosen", el).textContent = n ? `${n} selected · ` : "Shift or ⌘-click to select several · ";
+    $$(".cull-rate button", el).forEach((b) => b.classList.toggle("on", !n && Number(b.dataset.rate) <= (list[idx]?.rating || 0)));
+    $("[data-m=all]", el).textContent = n ? "Select none" : "Select all";
     strip.children[idx]?.scrollIntoView({ block: "nearest", inline: "center" });
     // Warm up the next photos so moving on is instant.
     list.slice(idx + shown.length, idx + shown.length + 2).forEach((it) => { new Image().src = `/api/photos/${it.id}/original`; });
   };
   const current = () => visible()[idx];
   const mark = async (change, advance) => {
-    const it = current();
-    if (!it) return;
-    Object.assign(it, change);
-    try { await api("/api/photos/marks", { method: "POST", body: { photo_ids: [it.id], ...change } }); } catch (e) { fail(e); }
+    const many = chosen.size > 0;
+    const targets = many ? items.filter((i) => chosen.has(i.id)) : [current()].filter(Boolean);
+    if (!targets.length) return;
+    const it = targets[0];
+    targets.forEach((t) => Object.assign(t, change));
+    const ids = targets.map((t) => t.id);
+    try {
+      await api("/api/photos/marks", { method: "POST", body: { photo_ids: ids, ...change } });
+      if (ctx?.q && change.pick) {
+        // 👍 teaches Lumen what this search meant; 👎 takes the photo out of it for good.
+        await api("/api/feedback/many", { method: "POST", body: { q: ctx.q, photo_ids: ids, verdict: change.pick } });
+      }
+    } catch (e) { fail(e); }
+    if (ctx?.q && change.pick === -1) {
+      const before = visible().indexOf(it);
+      for (const t of targets) items.splice(items.indexOf(t), 1);
+      leftSearch += targets.length;
+      chosen.clear();
+      idx = Math.max(0, many ? idx - targets.filter((t) => visible().indexOf(t) < idx).length : before);
+      toast(`${plural(targets.length, "photo")} removed from “${esc(ctx.q)}”`);
+      draw();
+      return;
+    }
+    if (many) { chosen.clear(); draw(); return; }
     // In a filtered view the photo may drop out of the list; otherwise move on to the next.
     const stillShown = visible().includes(it);
     if (advance && stillShown) idx += 1;
@@ -2543,13 +2713,14 @@ async function openCull(allItems, title = "Cull") {
     el.remove();
     document.body.style.overflow = "";
     const p = items.filter((i) => i.pick === 1).length, x = items.filter((i) => i.pick === -1).length;
-    if (p || x) toast(`Picked ${p}, rejected ${x}.`, { action: "Show picks", onAction: () => go("#/library?pick=1") });
+    if (p || x || leftSearch) toast(`Picked ${p}, rejected ${x + leftSearch}.`, { action: "Show picks", onAction: () => go("#/library?pick=1") });
+    if (leftSearch) route();                // the search, without the photos you rejected
   };
   const onKey = (e) => {
     if (e.target.matches("input, textarea, select")) return;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     const acts = {
-      Escape: close, ArrowRight: () => { idx += 1; draw(); }, ArrowLeft: () => { idx -= 1; draw(); },
+      Escape: () => { if (chosen.size) { chosen.clear(); draw(); } else close(); }, ArrowRight: () => { idx += 1; draw(); }, ArrowLeft: () => { idx -= 1; draw(); },
       p: () => mark({ pick: 1 }, true), x: () => mark({ pick: -1 }, true), u: () => mark({ pick: 0 }, false),
       c: () => { compare = compare ? 0 : (e.shiftKey ? 4 : 2); draw(); },
       z: () => { faces = !faces; draw(); },
@@ -2564,6 +2735,13 @@ async function openCull(allItems, title = "Cull") {
   el.onclick = (e) => {
     const f = e.target.closest("[data-f]")?.dataset.f;
     if (f) { filter = f; idx = 0; draw(); return; }
+    const r = e.target.closest("[data-rate]")?.dataset.rate;
+    if (r) { const n = Number(r); const t = chosen.size ? null : current(); mark({ rating: t && t.rating === n ? 0 : n }, false); return; }
+    const m = e.target.closest("[data-m]")?.dataset.m;
+    if (m === "pick") return mark({ pick: 1 }, true);
+    if (m === "reject") return mark({ pick: -1 }, true);
+    if (m === "clear") return mark({ pick: 0 }, false);
+    if (m === "all") { if (chosen.size) chosen.clear(); else visible().forEach((i) => chosen.add(i.id)); draw(); return; }
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (a === "close") close();
     if (a === "compare") { compare = compare ? 0 : 2; draw(); }

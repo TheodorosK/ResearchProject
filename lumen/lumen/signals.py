@@ -82,6 +82,22 @@ WORDS = {
     "nocturne_cinema": "Nocturne cinema",
 }
 TAG_FAMILIES = ("motion", "framing", "mood", "comp")   # written as Lumen|family:label keywords
+# Still life is a photo of things, not people, paintings or screens. Measured against the library, a
+# busy scene full of objects would otherwise pass for one whenever the library has no real still
+# lifes, and a museum wall or a church interior often does. So it must also look, in absolute terms,
+# more like "objects, nobody there" than like people, or like art on a wall, a screen, a church or a
+# museum. Cut-offs (cosine margins: full penalty at t0 - width, none above t0) per image model,
+# calibrated on Unsplash photos labelled still life / people / portrait / street / church / painting.
+NOT_PEOPLE = ["a photo of objects with no people", "a still life of things on a table, nobody in the picture"]
+GATES = {
+    ("style", "still_life"): [
+        (["a photo of a person", "a photo of people"], {"siglip2": (0.0, 0.04), "siglip2-large": (0.03, 0.05)}),
+        (["a painting or a picture hanging on a wall", "a television or computer screen",
+          "the inside of a church or a museum"], {"siglip2": (0.01, 0.03), "siglip2-large": (0.03, 0.03)}),
+    ],
+}
+GATE_Z = 4.0               # at most this much (z units) is taken off
+
 TAG_Z = 2.5                                             # a label is a tag when a photo stands out this much
 STYLE_T = 0.5            # softmax temperature over style z-scores for the style spectrum (z units)
 LINEAGE_Z = 2.0          # a visual tradition is shown when the photo stands out this much
@@ -107,6 +123,20 @@ def _vectors():
     return out
 
 
+def _gate_penalty(mat, key):
+    """How much to take off a label's z-score where the photo fails its absolute checks (GATES)."""
+    model = embedder.get().key
+    checks = [(neg, cut[model]) for neg, cut in GATES.get(key, []) if model in cut]
+    if not checks:
+        return None
+    yes = mat @ embedder.embed_phrases(NOT_PEOPLE)
+    pen = np.zeros(len(mat), np.float32)
+    for neg, (t0, width) in checks:
+        margin = yes - mat @ embedder.embed_phrases(neg)
+        pen += GATE_Z * np.clip((t0 - margin) / width, 0, 1)
+    return np.minimum(pen, GATE_Z)
+
+
 def _state():
     with _lock:
         key = (index.version, embedder.get().key)
@@ -129,6 +159,9 @@ def _state():
                         pz = (s - pm) / max(np.median(np.abs(s - pm)) * 1.4826, 1e-6)
                         m = genres.mix(lab)
                         Z[:, j] = (1 - m) * Z[:, j] + m * pz
+                    g = _gate_penalty(mat, (fam, lab))
+                    if g is not None:
+                        Z[:, j] -= g
             else:
                 Z = np.zeros((0, len(keys)), np.float32)
             _cache.update(key=key, ids=ids, pos={int(i): k for k, i in enumerate(ids)}, keys=keys,
@@ -181,7 +214,13 @@ def spectrum(photo_id, family="style", min_share=5):
     sig = of_photo(photo_id)
     if not sig:
         return []
-    labs = list(sig[family])
+    from . import seen
+
+    # Styles you said this photo isn't are left out.
+    gone = {t[len(family) + 1:] for t, x in seen.fixes(photo_id).items() if x < 0 and t.startswith(family + ":")}
+    labs = [lab for lab in sig[family] if lab not in gone]
+    if not labs:
+        return []
     zs = np.array([sig[family][lab] for lab in labs])
     p = np.exp((zs - zs.max()) / STYLE_T)
     p /= p.sum()

@@ -8,7 +8,7 @@ import threading
 
 import numpy as np
 
-from . import embedder
+from . import embedder, seen
 from .vectors import index
 
 # (tag, prompt) by role in the sentence.
@@ -79,7 +79,7 @@ _lock = threading.Lock()
 def _stats():
     """Per-tag median and spread over the library, plus the tag vectors (cached)."""
     with _lock:
-        key = (index.version, embedder.get().key)
+        key = (index.version, embedder.get().key, seen.version())
         if _cache["key"] != key:
             tags, prompts, roles = [], [], []
             for role, items in GROUPS.items():
@@ -88,6 +88,8 @@ def _stats():
                     prompts.append(prompt)
                     roles.append(role)
             vecs = embedder.embed_queries(prompts)
+            # Your corrections move each tag towards the photos you confirmed (seen.py).
+            vecs = np.stack([seen.adjust(t, v) for t, v in zip(tags, vecs)]).astype(np.float32)
             ids, mat = index.snapshot()
             if len(ids) >= 8:
                 s = mat @ vecs.T
@@ -100,20 +102,38 @@ def _stats():
 
 
 def describe(photo_id: int, max_tags=8):
-    """{'tags': [...], 'caption': 'a dog on the beach at sunset'} or None if the photo isn't indexed."""
+    """What Lumen sees in a photo, with your corrections applied, or None if it isn't indexed:
+    {'tags': all shown, 'mine': tags you added, 'removed': tags you took away, 'learned': your own
+     tags suggested because the photo looks like the ones you gave them to,
+     'caption': yours if you wrote one, else 'a dog on the beach at sunset', 'caption_edited': bool}."""
     v = index.vector_of(photo_id)
     if v is None:
         return None
     st = _stats()
+    fx = seen.fixes(photo_id)
+    removed = [t for t, x in fx.items() if x < 0 and not t.startswith("style:")]
+    mine = [t for t, x in fx.items() if x > 0 and not t.startswith("style:")]
     z = (v @ st["vecs"].T - st["med"]) / st["mad"]
     best_by_role = {}
-    tags = []
+    tags = list(mine)
+    role_of = dict(zip(st["tags"], st["roles"]))
+    for t in mine:                                       # what you said comes first in the sentence too
+        if t in role_of:
+            best_by_role.setdefault(role_of[t], t)
+    auto = 0
     for k in np.argsort(-z):
-        if z[k] < MIN_Z or len(tags) >= max_tags:
+        if z[k] < MIN_Z or auto >= max_tags:
             break
-        tags.append(st["tags"][k])
-        best_by_role.setdefault(st["roles"][k], st["tags"][k])
-    return {"tags": tags, "caption": caption(best_by_role)}
+        t = st["tags"][k]
+        if fx.get(t) is not None:
+            continue
+        tags.append(t)
+        auto += 1
+        best_by_role.setdefault(st["roles"][k], t)
+    learned = seen.suggested(photo_id, have=set(tags) | set(removed))[:4]
+    own = seen.caption(photo_id)
+    return {"tags": tags, "mine": mine, "removed": removed, "learned": learned,
+            "caption": own or caption(best_by_role), "caption_edited": own is not None}
 
 
 def best_by_role(photo_id: int, min_z=2.0):
@@ -122,11 +142,17 @@ def best_by_role(photo_id: int, min_z=2.0):
     if v is None:
         return {}
     st = _stats()
+    fx = seen.fixes(photo_id)
     z = (v @ st["vecs"].T - st["med"]) / st["mad"]
     out = {}
+    for t, x in fx.items():                              # tags you added count as certain
+        if x > 0 and t in st["tags"]:
+            out.setdefault(st["roles"][st["tags"].index(t)], (t, 99.0))
     for k in np.argsort(-z):
         if z[k] < min_z:
             break
+        if fx.get(st["tags"][k], 0) < 0:
+            continue
         out.setdefault(st["roles"][k], (st["tags"][k], float(z[k])))
     return out
 

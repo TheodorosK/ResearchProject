@@ -454,13 +454,14 @@ main:focus, main:focus-visible { outline: none; }
 .two-col { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px; align-items: start; }
 
 /* ------------------------------------------------------------ tray */
-.tray { position: fixed; z-index: 40; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 20px; border-radius: 999px; background: var(--text); color: var(--bg); box-shadow: var(--shadow-lg); animation: rise .25s ease; max-width: calc(100vw - 24px); }
+.tray { position: fixed; z-index: 40; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 20px; border-radius: 999px; background: var(--text); color: var(--bg); box-shadow: var(--shadow-lg); animation: rise .25s ease; max-width: calc(100vw - 24px); width: max-content; }
+.tray:has(.tray-actions > :nth-child(8)) { border-radius: 26px; }
 .tray .btn { background: transparent; color: var(--bg); border-color: color-mix(in srgb, var(--bg) 25%, transparent); height: 38px; }
 .tray .btn:hover { background: color-mix(in srgb, var(--bg) 12%, transparent); }
 .tray .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 .tray .icon-btn { color: var(--bg); }
 .tray .icon-btn:hover { background: color-mix(in srgb, var(--bg) 12%, transparent); color: var(--bg); }
-.tray-actions { display: flex; gap: 6px; overflow-x: auto; }
+.tray-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; max-height: 40vh; overflow-y: auto; }
 .tray-count { white-space: nowrap; }
 @keyframes rise { from { transform: translate(-50%, 20px); opacity: 0; } }
 
@@ -631,7 +632,16 @@ textarea.input { height: auto; min-height: 72px; padding: 10px 14px; resize: ver
 .fc-ok { opacity: .65; }
 
 /* culling */
-.cull { position: fixed; inset: 0; z-index: 60; background: #0d0e12; color: #eef0f6; display: grid; grid-template-rows: auto 1fr auto auto; }
+.cull { position: fixed; inset: 0; z-index: 60; background: #0d0e12; color: #eef0f6; display: grid; grid-template-rows: auto 1fr auto auto auto; }
+.cull-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; padding: 8px 16px 0; }
+.cull-chosen { font-size: 13px; }
+.cull-rate { display: inline-flex; gap: 0; }
+.cull-rate button { border: 0; background: none; font-size: 24px; line-height: 1; color: rgba(255,255,255,.25); cursor: pointer; padding: 0 2px; }
+.cull-rate button.on, .cull-rate:hover button { color: #f5c542; }
+.cull-rate button:hover ~ button { color: rgba(255,255,255,.25); }
+.cull .btn.small.cull-pick:hover { background: #1f9d55; }
+.cull .btn.small.cull-reject:hover { background: #c0392b; }
+.cull-thumb.chosen { border-color: #5b9dff; box-shadow: 0 0 0 2px #5b9dff; }
 .cull-top { display: flex; align-items: center; gap: 12px; padding: 10px 16px; flex-wrap: wrap; }
 .cull-top .seg { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.12); }
 .cull-top .seg button { color: #eef0f6; }
@@ -764,3 +774,25 @@ textarea.input { height: auto; min-height: 72px; padding: 10px 14px; resize: ver
   font-size: 11px; line-height: 1; cursor: pointer; vertical-align: middle; padding: 0; }
 .help-q:hover { color: var(--fg); border-color: var(--fg); }
 @media (max-width: 640px) { .help-body { grid-template-columns: 1fr; } .help-toc { display: none; } }
+
+/* Rate several photos */
+.modal .stars { justify-content: center; padding: 8px 0; }
+.modal .stars button { color: var(--surface-3); }
+.modal .stars button.on { color: #f5b301; }
+.stars.big button { font-size: 44px; }
+
+/* What Lumen sees: your corrections */
+.seen-box h4 .link { font-weight: 500; margin-left: 6px; font-size: 13px; }
+.seen-box .chip.mine { background: var(--accent-soft); border-color: var(--accent); }
+.seen-box .chip.learned { border-style: dashed; cursor: pointer; }
+.seen-box .chip.removed { text-decoration: line-through; opacity: .7; cursor: pointer; }
+.seen-box .chip button { border: 0; background: none; color: inherit; cursor: pointer; padding: 0 0 0 6px; opacity: .6; }
+.seen-box .chip button:hover { opacity: 1; }
+.seen-box .chip-input { border: 1px dashed var(--line); border-radius: 999px; padding: 4px 10px; background: transparent; color: inherit; font: inherit; font-size: 13px; min-width: 150px; }
+.seen-box .seen-caption { width: 100%; }
+.style-item { white-space: nowrap; }
+.unstyle { border: 0; background: none; color: inherit; cursor: pointer; padding: 0 0 0 3px; opacity: 0; font-size: 11px; }
+.spectrum-legend:hover .unstyle, .unstyle:focus { opacity: .7; }
+.unstyle:hover { opacity: 1 !important; }
+.lb-side .seen-box .seen-caption { background: rgba(255,255,255,.08); color: inherit; border-color: rgba(255,255,255,.18); }
+.lb-side .seen-box .seen-caption::placeholder { color: rgba(255,255,255,.45); }

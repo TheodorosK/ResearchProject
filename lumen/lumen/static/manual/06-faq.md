@@ -17,7 +17,8 @@ Lumen does it for you, in the background, and keeps the old model working until 
 ## A search finds the wrong things. What can I do? {#wrong-results}
 
 - Open a result to see **why it matched**; drop a part with the × on its pill.
-- Use 👍/👎 on a few results: the list adjusts immediately.
+- Use 👍/👎 on a few results: the list adjusts immediately. Select several and choose **👎 Not a match** to remove them from this search for good.
+- If a photo is described wrongly, correct it under **What Lumen sees** in the viewer.
 - Describe what you see rather than what you know ("two people laughing at a table" rather than "Nick's birthday").
 - Try **Closer look** for a slower, more careful check of the top results.
 

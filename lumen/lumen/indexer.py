@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
-from . import config, db, embedder, facecheck, faces, marks, ocr, pets, places, quality, raw
+from . import config, db, embedder, facecheck, faces, marks, ocr, pets, places, quality, raw, pixels
 from .vectors import index
 
 try:  # iPhone photos
@@ -163,11 +163,8 @@ def _open_original(path):
         taken, camera, lat, lon = _read_meta(im)
         lens = _read_lens(im)
         exposure = _read_exposure(im)
-        im.draft("RGB", (faces.DETECT_SIZE, faces.DETECT_SIZE))  # fast JPEG decode
-        im = ImageOps.exif_transpose(im)
-        if getattr(im, "n_frames", 1) > 1:
-            im.seek(0)
-        im = im.convert("RGB")
+    # The pixels as you see them: Apple Photos' edited version if any, colour-managed (pixels.py).
+    im = pixels.open_rgb(path, draft=(faces.DETECT_SIZE, faces.DETECT_SIZE))
     return im, {"taken_at": taken, "camera": camera, "lat": lat, "lon": lon, "lens": lens, **exposure}
 
 
@@ -310,6 +307,9 @@ def _catch_up(row):
     try:
         if row["meta_v"] >= config.META_VERSION and not want_faces:
             return pid, {}
+        if row["meta_v"] < 10 and pixels.needs_redo(row["path"]):
+            # Read before colour management or Apple Photos edits were understood: read it again.
+            return pid, {"redo": True}
         # Places and faces need the original; the rest is measured on the preview.
         im, meta = (None, {})
         if row["meta_v"] < 2 or want_faces:
@@ -367,10 +367,11 @@ def _write_meta(c, pid, meta):
         if meta.get("camera"):
             c.execute("UPDATE photos SET camera=? WHERE id=?", (meta["camera"], pid))
     if meta.get("faces") is not None and faces.engine.enabled:
-        old = [r["id"] for r in c.execute("SELECT id FROM faces WHERE photo_id=? AND kind='person'", (pid,))]
+        prev = c.execute("SELECT id, x, y, w, h, embedding, person_id, locked FROM faces "
+                         "WHERE photo_id=? AND kind='person'", (pid,)).fetchall()
         c.execute("DELETE FROM faces WHERE photo_id=? AND kind='person'", (pid,))
-        faces.delete_face_thumbs(old)
-        faces.save_faces(c, pid, meta["faces"])
+        faces.delete_face_thumbs([r["id"] for r in prev])
+        faces.save_faces(c, pid, meta["faces"], previous=prev)
         c.execute("UPDATE photos SET faces_v=1 WHERE id=?", (pid,))
         return len(meta["faces"])
     return 0
@@ -519,6 +520,10 @@ class Indexer:
                     if meta is None:
                         # Can't open the original right now: mark done so we don't spin on it.
                         c.execute("UPDATE photos SET meta_v=?, faces_v=1 WHERE id=?", (config.META_VERSION, pid))
+                    elif meta.get("redo"):
+                        c.execute("UPDATE photos SET status='pending', width=NULL, meta_v=0, faces_v=0, "
+                                  "pets_v=0 WHERE id=?", (pid,))
+                        preview_path(pid).unlink(missing_ok=True)
                     elif meta:
                         self._new_faces += _write_meta(c, pid, meta)
             self._group_faces(force=False)
@@ -574,12 +579,7 @@ class Indexer:
                     "meta_v=0, faces_v=0, ocr_v=0, pets_v=0 WHERE id=?",
                     changed,
                 )
-                face_ids = [r["id"] for r in c.execute(
-                    f"SELECT id FROM faces WHERE photo_id IN ({','.join('?' * len(changed))})",
-                    [pid for _, _, pid in changed])]
-                c.execute(f"DELETE FROM faces WHERE photo_id IN ({','.join('?' * len(changed))})",
-                          [pid for _, _, pid in changed])
-            faces.delete_face_thumbs(face_ids)
+                # Faces stay until the photo is read again: re-detected faces keep their person.
             for _, _, pid in changed:
                 preview_path(pid).unlink(missing_ok=True)
         gone = [v[0] for p, v in known.items() if p not in seen]

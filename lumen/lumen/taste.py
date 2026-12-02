@@ -26,20 +26,33 @@ _cache = {"key": None, "data": None}
 _lock = threading.Lock()
 
 
-def record_feedback(photo_id: int, query: str, verdict: int) -> None:
-    """Remember a 👍 (1) or 👎 (-1) on a search result; 0 takes it back."""
-    q = " ".join((query or "").lower().split())[:200]
+def norm_query(query: str) -> str:
+    return " ".join((query or "").lower().split())[:200]
+
+
+def record_feedback(photo_id, query: str, verdict: int) -> None:
+    """Remember a 👍 (1) or 👎 (-1) on one search result or several (a list of ids); 0 takes it back."""
+    import time
+
+    q = norm_query(query)
+    ids = [int(photo_id)] if isinstance(photo_id, int) else [int(i) for i in photo_id]
     with db.tx() as c:
         if verdict == 0:
-            c.execute("DELETE FROM search_feedback WHERE photo_id=? AND query=?", (photo_id, q))
+            c.executemany("DELETE FROM search_feedback WHERE photo_id=? AND query=?", [(i, q) for i in ids])
         else:
-            import time
-
-            c.execute("INSERT OR REPLACE INTO search_feedback(photo_id, query, verdict, at) VALUES(?,?,?,?)",
-                      (photo_id, q, 1 if verdict > 0 else -1, time.time()))
+            c.executemany("INSERT OR REPLACE INTO search_feedback(photo_id, query, verdict, at) VALUES(?,?,?,?)",
+                          [(i, q, 1 if verdict > 0 else -1, time.time()) for i in ids])
     from . import quality
 
     quality.invalidate()
+
+
+def rejected_for(query: str) -> set:
+    """Photos you said 👎 to for this search: they stay out of its results."""
+    q = norm_query(query)
+    if not q:
+        return set()
+    return {r["photo_id"] for r in db.q("SELECT photo_id FROM search_feedback WHERE query=? AND verdict<0", (q,))}
 
 
 def examples():

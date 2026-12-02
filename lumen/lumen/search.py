@@ -6,7 +6,7 @@ from datetime import datetime
 
 import numpy as np
 
-from . import colors as colour, dates, db, deep, embedder, exif, faces, feelings, genres, intent, ocr, places, quality, signals, look
+from . import colors as colour, dates, db, deep, embedder, exif, faces, feelings, genres, intent, ocr, places, quality, signals, look, seen
 from .vectors import index
 
 # Cutoffs on a robust z-score (median/MAD of the whole library), so they hold for any model and
@@ -521,6 +521,11 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
     lk, look_used = look.bonus(ids, look.wanted(u.get("slots")))
     if lk is not None:
         bonus = bonus + lk
+    # Your corrections to "What Lumen sees": a photo you tagged "church" rises for "church", one you
+    # said isn't a church sinks.
+    sb, seen_used = seen.search_bonus(ids, positive) if positive else (None, [])
+    if sb is not None:
+        bonus = bonus + sb
     if negatives:
         # Push down photos that look like what the user excluded.
         neg = np.stack([embedder.embed_query(n) for n in negatives])
@@ -531,6 +536,12 @@ def _text_search(raw, limit, filters, min_z, min_count, like=(), dislike=(), col
         if h["id"] in moments:
             h["t"] = moments[h["id"]]
     _explain(hits, ids, mat, u, positive, felt, feel, face_p, text_hits if positive else {}, slot_z, cam_flags)
+    if seen_used and hits:
+        mine = {(r["photo_id"]) : r["tag"] for r in db.q(
+            f"SELECT photo_id, tag FROM seen_fixes WHERE verdict>0 AND tag IN ({','.join('?' * len(seen_used))})", seen_used)}
+        for h in hits:
+            if h["id"] in mine:
+                h.setdefault("reasons", []).insert(0, f"You tagged it “{mine[h['id']].replace('style:', '')}”")
     if look_used and hits:
         got = dict(db.q(f"SELECT id, look FROM photos WHERE id IN ({','.join('?' * len(hits))})", [h["id"] for h in hits]))
         for h in hits:

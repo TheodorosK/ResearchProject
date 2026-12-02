@@ -191,13 +191,30 @@ def face_thumb_path(face_id: int):
     return config.FACE_THUMB_DIR / f"{face_id % 256:02x}" / f"{face_id}.webp"
 
 
-def save_faces(conn, photo_id: int, faces):
-    """Insert detected faces for one photo (inside the caller's transaction) and write their thumbnails."""
+CARRY_IOU = 0.4        # a re-detected face in the same place...
+CARRY_SIM = 0.5        # ...that still looks like the same face keeps its person
+
+
+def save_faces(conn, photo_id: int, faces, previous=()):
+    """Insert detected faces for one photo (inside the caller's transaction) and write their thumbnails.
+
+    `previous` are the photo's faces from before it was read again (rows with box, embedding, person_id,
+    locked): a face found in the same place that still looks the same keeps its person, so re-reading a
+    photo (an edited or re-synced file, a new Lumen version) never loses the names you gave."""
+    prev = [dict(r) for r in previous]
     for f in faces:
         x, y, w, h = f["box"]
+        emb = f["embedding"].astype(np.float16)
+        person, locked = None, 0
+        best = max(prev, key=lambda r: _iou((x, y, w, h), (r["x"], r["y"], r["w"], r["h"])), default=None)
+        if best is not None and _iou((x, y, w, h), (best["x"], best["y"], best["w"], best["h"])) >= CARRY_IOU:
+            a, b = _unit(emb.astype(np.float32)), _unit(_emb(best["embedding"]))
+            if a.shape == b.shape and float(a @ b) >= CARRY_SIM:
+                person, locked = best["person_id"], best["locked"]
+                prev.remove(best)
         fid = conn.execute(
-            "INSERT INTO faces(photo_id, x, y, w, h, score, embedding) VALUES(?,?,?,?,?,?,?)",
-            (photo_id, x, y, w, h, f["score"], f["embedding"].astype(np.float16).tobytes()),
+            "INSERT INTO faces(photo_id, x, y, w, h, score, embedding, person_id, locked) VALUES(?,?,?,?,?,?,?,?,?)",
+            (photo_id, x, y, w, h, f["score"], emb.tobytes(), person, locked),
         ).lastrowid
         p = face_thumb_path(fid)
         p.parent.mkdir(parents=True, exist_ok=True)

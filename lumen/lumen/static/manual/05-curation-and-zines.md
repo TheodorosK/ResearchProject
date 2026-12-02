@@ -2,7 +2,7 @@
 
 ## Culling {#culling}
 
-**✓ Cull** (on the Library and on search results) shows one photo at a time, with faces, focus and closed-eye hints, so you can decide fast:
+**✓ Cull** (on the Library and on search results) shows one photo at a time, with faces, focus and closed-eye hints, so you can decide fast. Use the stars and the **👍 Pick** and **👎 Reject** buttons under the photo, or the keys:
 
 - `P` pick, `X` reject, `U` clear the flag
 - `0`–`5` set the rating
@@ -11,6 +11,16 @@
 - `Z` zoom into the faces
 - `F` show all, picked, rejected or unflagged
 - `?` show these keys, `Esc` close
+
+To mark several photos at once, `Shift`-click or `⌘`-click (`Ctrl`-click on Windows) their thumbnails in the strip, or press **Select all**, then use the stars or 👍/👎. When you cull search results, **👎 Not a match** also takes the photo out of that search for good.
+
+## Rating many photos at once {#bulk}
+
+Select photos in any grid (hover and click the circle, or `⌘`/`Ctrl`-click), then use the bar at the bottom:
+
+- **★ Rate** gives them all the same stars (or clears them).
+- **👍 Pick** and **👎 Reject** flag them, as in culling.
+- On search results, **👍 Good match** and **👎 Not a match** tell Lumen whether they fit the search. Photos you mark as not a match leave the results and stay out the next time you run the same search; a **👎 rejected · show** chip brings them back.
 
 ## Bursts {#bursts}
 
@@ -24,7 +34,7 @@ Near-identical shots taken moments apart are a burst. In the Library each burst 
 - **The map**: every photo placed by stillness ↔ movement and calm ↔ joy. Larger dots are photos you love.
 - **Blind spots**: parts of the map your favourites rarely visit, with good photos from there you haven't rated.
 - **Visual echoes across time**: places you photographed again.
-- **Hidden photo essays**: photos from at least three different days that share a look and a feeling. Save one as a collection, or sequence it.
+- **Hidden photo essays**: photos from at least three different days that share a look and a feeling. Copies of a photo and several shots of the same scene count once. Save one as a collection, or sequence it.
 
 ## Sequencing a series or zine {#sequence}
 

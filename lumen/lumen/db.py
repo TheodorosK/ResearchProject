@@ -91,6 +91,18 @@ CREATE TABLE IF NOT EXISTS search_history (
     uses INTEGER NOT NULL DEFAULT 1,
     pinned INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS seen_fixes (           -- your corrections to "What Lumen sees"
+    photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+    tag TEXT NOT NULL,
+    verdict INTEGER NOT NULL,                       -- 1 it shows this, -1 it doesn't
+    at REAL NOT NULL,
+    PRIMARY KEY (photo_id, tag)
+);
+CREATE TABLE IF NOT EXISTS seen_captions (
+    photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS search_feedback (
     photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
     query TEXT NOT NULL,
