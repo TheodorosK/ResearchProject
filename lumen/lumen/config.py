@@ -40,6 +40,7 @@ MODELS = {
     "siglip2": {
         "label": "SigLIP 2 · multilingual",
         "description": "Best understanding, understands Greek and ~100 other languages. ~1.5 GB download.",
+        "download_gb": 1.5,
         "image": "google/siglip2-base-patch16-224",
         "text": "google/siglip2-base-patch16-224",
     },
@@ -57,10 +58,12 @@ MODELS = {
         "vision_file": "onnx/vision_model_fp16.onnx",
         "text_file": "onnx/text_model_fp16.onnx",
         "vision_gb": 0.63, "text_gb": 1.13,
+        "download_gb": 1.8,
     },
     "clip": {
         "label": "CLIP ViT-B/32 · fast",
         "description": "Lighter and roughly 2x faster to index. English queries only. ~0.6 GB download.",
+        "download_gb": 0.6,
         "image": "Qdrant/clip-ViT-B-32-vision",
         "text": "Qdrant/clip-ViT-B-32-text",
     },

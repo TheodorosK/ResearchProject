@@ -469,6 +469,8 @@ class Indexer:
             "model": emb.key,
             "model_state": emb.state,
             "model_switch": switch_status(),
+            "model_download": {k: {"mb": mb, "of_gb": config.MODELS.get(k, {}).get("download_gb")}
+                               for k, mb in embedder.download_progress().items()},
             "last_error": self.last_error,
         }
 
@@ -710,6 +712,14 @@ def switch_model(model_key: str):
     with _switch_lock:
         if _switch["to"]:
             raise RuntimeError(f"Already switching to {config.MODELS[_switch['to']]['label']}")
+        if not db.one("SELECT 1 FROM photos WHERE status='ready' LIMIT 1"):
+            # Nothing understood yet: no need to keep the current model running meanwhile (and
+            # download two at once). Just change it; indexing loads the new one.
+            db.set_setting("model", model_key)
+            embedder.adopt(embedder.get(model_key))
+            index.load(model_key)
+            worker.nudge()
+            return
         _switch.update(to=model_key, error=None)
     threading.Thread(target=_finish_switch, args=(model_key,), daemon=True, name="model-switch").start()
 

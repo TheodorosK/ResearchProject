@@ -65,6 +65,30 @@ def register_models():
                 additional_files=list(spec.get(extra_key, []))))
 
 
+_downloads = {}          # model key -> bytes in the model folder when its download started
+
+
+def _folder_bytes() -> int:
+    total = 0
+    for dirpath, _, files in os.walk(config.MODEL_DIR):
+        for f in files:
+            full = os.path.join(dirpath, f)
+            try:
+                if not os.path.islink(full):        # the cache links each file under a second name
+                    total += os.path.getsize(full)
+            except OSError:
+                pass
+    return total
+
+
+def download_progress():
+    """{key: MB fetched so far} for models being downloaded or loaded now."""
+    if not _downloads:
+        return {}
+    now = _folder_bytes()
+    return {k: max(0, round((now - start) / 1e6)) for k, start in list(_downloads.items())}
+
+
 class FastEmbedder:
     def __init__(self, model_key: str):
         spec = config.MODELS[model_key]
@@ -87,6 +111,7 @@ class FastEmbedder:
             register_models()
             self.loading = True
             self.state = "downloading / loading model (first run only)"
+            _downloads[self.key] = _folder_bytes()
             providers, label = (["CPUExecutionProvider"], "CPU") if force_cpu else pick_device()
             try:
                 cache = str(config.MODEL_DIR)
@@ -108,6 +133,7 @@ class FastEmbedder:
                 raise
             finally:
                 self.loading = False
+                _downloads.pop(self.key, None)
 
     def _retry_on_cpu(self, fn):
         try:
