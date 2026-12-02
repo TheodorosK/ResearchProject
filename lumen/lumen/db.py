@@ -155,6 +155,9 @@ def connect() -> sqlite3.Connection:
 
 # Columns added after the first release; added in place to existing libraries.
 MIGRATIONS = {
+    "folders": {
+        "excluded": "TEXT NOT NULL DEFAULT '[]'",   # subfolders you unticked (JSON list of paths)
+    },
     "photos": {
         "phash": "INTEGER",           # 64-bit difference hash, for duplicate detection
         "lat": "REAL",

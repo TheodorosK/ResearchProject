@@ -4,7 +4,9 @@ Lumen finds photos by what is in them and how they feel. Everything runs on your
 
 ## Adding your photos {#adding}
 
-Open **Sources** and choose **Add folders**. Subfolders are included, and you can add as many folders as you like, on internal or external drives. Lumen keeps watching them: new, moved and deleted photos are picked up on their own.
+Open **Sources** and choose **Add folders**. Lumen looks for photos in the folder and in all its subfolders, at every depth. You can add as many folders as you like, on internal or external drives. Lumen keeps watching them: new, moved and deleted photos are picked up on their own.
+
+When the folder you add has subfolders, Lumen shows them with tick boxes. Click ▸ to look inside a folder (or **Open all levels**), and untick any folder you want left out, together with everything inside it. To change this later, choose **Subfolders…** next to the folder in Sources. Photos from folders you untick are forgotten by Lumen; the files themselves are never touched.
 
 Supported: JPEG, PNG, HEIC, AVIF, WebP, TIFF, GIF, videos, and RAW files from most cameras (CR2, CR3, NEF, ARW, RAF, ORF, RW2, DNG and more). Lumen never changes your originals.
 

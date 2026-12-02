@@ -1385,7 +1385,8 @@ function openModal(html, { wide = false } = {}) {
   const root = $("#modal-root");
   const back = h(`<div class="modal-backdrop"><div class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true">${html}</div></div>`);
   const close = () => { back.remove(); document.removeEventListener("keydown", onKey, true); };
-  const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+  // Esc closes only the top modal when one opens over another.
+  const onKey = (e) => { if (e.key === "Escape" && root.lastElementChild === back) { e.stopPropagation(); close(); } };
   back.addEventListener("mousedown", (e) => { if (e.target === back) close(); });
   document.addEventListener("keydown", onKey, true);
   root.append(back);
@@ -1509,7 +1510,7 @@ async function openFolderBrowser({ mode = "add", title, subfolder = "", onPick }
   const added = [];
   const pick = mode === "pick";
   const m = openModal(`
-    <div class="modal-head"><div><h2>${esc(title || "Choose photo folders")}</h2><p>${pick ? "Browse to where the copies should go. Your originals stay where they are." : "Browse to a folder and add it. Subfolders are included. Add as many as you like."}</p></div>
+    <div class="modal-head"><div><h2>${esc(title || "Choose photo folders")}</h2><p>${pick ? "Browse to where the copies should go. Your originals stay where they are." : "Browse to a folder and add it. You can then choose which of its subfolders to include, at any depth. Add as many folders as you like."}</p></div>
       <button class="icon-btn" data-close aria-label="Close">${I.close}</button></div>
     <div class="modal-body">
       <div class="fb"><div class="fb-roots"></div>
@@ -1570,7 +1571,12 @@ async function openFolderBrowser({ mode = "add", title, subfolder = "", onPick }
       return;
     }
     try {
-      const r = await api("/api/folders", { method: "POST", body: { path: cur.path } });
+      let exclude = [];
+      if (cur.dirs.length) {
+        exclude = await openSubfolderChooser(cur.path);
+        if (exclude === null) return;                       // cancelled
+      }
+      const r = await api("/api/folders", { method: "POST", body: { path: cur.path, exclude } });
       added.push(r.path);
       $(".added-list", el).append(h(`<span class="chip active">✓ ${esc(r.path.split(/[\\/]/).filter(Boolean).pop() || r.path)}</span>`));
       toast("Folder added — Lumen is scanning it now ✨");
@@ -1583,6 +1589,109 @@ async function openFolderBrowser({ mode = "add", title, subfolder = "", onPick }
   $$("[data-close]", el).forEach((b) => (b.onclick = () => m.close()));
   const pics = (await api("/api/fs")).roots.find((r) => r.name === (pick ? "Desktop" : "Pictures"));
   open(pics?.path);
+}
+
+// ------------------------------------------------------------------ choosing subfolders
+// A tree of a folder's subfolders with tick boxes, opened level by level. Everything is ticked to
+// start with; what you untick (and everything inside it) is left out. Returns the unticked paths.
+function openSubfolderChooser(root, { excluded = [], title, action = "Add folder" } = {}) {
+  return new Promise((resolve) => {
+    const sepOf = (p) => (p.includes("\\") ? "\\" : "/");
+    const norm = (p) => p.replace(/[\\/]+$/, "");
+    const inside = (child, parent) => { const c = norm(child), q = norm(parent); return c === q || c.startsWith(q + sepOf(q)); };
+    let ex = excluded.map(norm);
+    const kids = new Map();               // path -> [{name, path, images, subdirs}]
+    const open = new Set();
+    const name = norm(root).split(/[\\/]/).pop() || root;
+    const m = openModal(`
+      <div class="modal-head"><div><h2>${esc(title || `Which folders in “${name}”?`)}</h2><p>Lumen looks for photos in every folder you tick, all the way down. Untick a folder to leave it and everything inside it out. Click ▸ to look inside.</p></div>
+        <button class="icon-btn" data-close aria-label="Close">${I.close}</button></div>
+      <div class="modal-body"><div class="sf-tools"><button class="link" data-sf="all">Tick all</button> · <button class="link" data-sf="none">Untick all</button> · <button class="link" data-sf="expand">Open all levels</button><span class="muted sf-summary"></span></div>
+        <div class="sf-tree" role="tree"></div></div>
+      <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" data-sf="save">${esc(action)}</button></div>`, { wide: true });
+    const tree = $(".sf-tree", m.el);
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    const origClose = m.close;
+    m.close = () => { origClose(); finish(null); };
+    $$("[data-close]", m.el).forEach((b) => (b.onclick = () => m.close()));
+
+    const load = async (path) => {
+      if (!kids.has(path)) kids.set(path, (await api(`/api/fs/children?path=${encodeURIComponent(path)}`)).dirs);
+      return kids.get(path);
+    };
+    const covered = (p) => ex.some((e) => inside(p, e));
+    const mixed = (p) => !covered(p) && ex.some((e) => inside(e, p) && norm(e) !== norm(p));
+    // Tick a folder that sits inside an unticked one: untick its siblings on the way down instead.
+    const include = (p) => {
+      const anc = ex.find((e) => inside(p, e));
+      if (!anc) { ex = ex.filter((e) => !inside(e, p)); return; }
+      ex = ex.filter((e) => e !== anc);
+      let at = anc;
+      while (norm(at) !== norm(p)) {
+        const list = kids.get(at) || [];
+        const next = list.find((k) => inside(p, k.path));
+        if (!next) break;
+        list.forEach((k) => { if (k !== next) ex.push(norm(k.path)); });
+        at = next.path;
+      }
+      ex = ex.filter((e) => !inside(e, p));
+    };
+    const exclude = (p) => { ex = ex.filter((e) => !inside(e, p)); ex.push(norm(p)); };
+
+    const row = (d, depth) => {
+      const on = !covered(d.path), part = mixed(d.path);
+      const isOpen = open.has(d.path);
+      return `<div class="sf-row" style="padding-left:${depth * 22}px" role="treeitem" aria-expanded="${d.subdirs ? isOpen : ""}">
+        ${d.subdirs ? `<button class="sf-twist" data-open="${esc(d.path)}" aria-label="${isOpen ? "Close" : "Open"} ${esc(d.name)}">${isOpen ? "▾" : "▸"}</button>` : '<span class="sf-twist"></span>'}
+        <label><input type="checkbox" data-tick="${esc(d.path)}" ${on ? "checked" : ""} ${part ? 'data-mixed="1"' : ""}> 📁 ${esc(d.name)}</label>
+        <span class="muted sf-n">${d.images ? plural(d.images, "photo") : ""}</span></div>`;
+    };
+    const draw = () => {
+      const parts = [];
+      const walk = (path, depth) => {
+        for (const d of kids.get(path) || []) {
+          parts.push(row(d, depth));
+          if (open.has(d.path)) walk(d.path, depth + 1);
+        }
+      };
+      walk(root, 0);
+      tree.innerHTML = parts.join("") || '<p class="muted">No subfolders here: Lumen will look at the photos in this folder.</p>';
+      $$("[data-mixed]", tree).forEach((c) => (c.indeterminate = true));
+      $(".sf-summary", m.el).textContent = ex.length ? ` · ${plural(ex.length, "folder")} left out` : " · everything included";
+    };
+    tree.onclick = async (e) => {
+      const o = e.target.closest("[data-open]")?.dataset.open;
+      if (o) {
+        if (open.has(o)) open.delete(o);
+        else { try { await load(o); open.add(o); } catch (err) { fail(err); } }
+        draw();
+      }
+    };
+    tree.onchange = (e) => {
+      const t = e.target.closest("[data-tick]")?.dataset.tick;
+      if (!t) return;
+      if (covered(t)) include(t); else exclude(t);
+      draw();
+    };
+    m.el.addEventListener("click", async (e) => {
+      const a = e.target.closest("[data-sf]")?.dataset.sf;
+      if (a === "all") { ex = []; draw(); }
+      if (a === "none") { ex = (kids.get(root) || []).map((k) => norm(k.path)); draw(); }
+      if (a === "expand") {
+        // Open every level (up to 400 folders, so a whole drive doesn't take forever).
+        let queue = [root], n = 0;
+        while (queue.length && n < 400) {
+          const p = queue.shift();
+          const list = await load(p).catch(() => []);
+          for (const k of list) if (k.subdirs) { open.add(k.path); queue.push(k.path); n++; }
+        }
+        draw();
+      }
+      if (a === "save") { origClose(); finish(ex); }
+    });
+    load(root).then(draw).catch((e) => { fail(e); m.close(); });
+  });
 }
 
 // ------------------------------------------------------------------ lightbox
@@ -1772,7 +1881,7 @@ async function renderSources(view) {
   view.append(h(`<div class="page-head fade-in"><div><h1>Sources</h1><p>The folders Lumen looks after, and how it's getting on.</p></div>
     <div class="row-actions"><button class="btn" id="rescan">${I.refresh} Check for new photos</button><button class="btn primary" id="add-folder">${I.folder} Add folders</button></div></div>`));
   const grid = h('<div class="two-col"></div>');
-  const left = h(`<div class="panel fade-in"><h2>Photo folders</h2><p class="muted" style="margin:0">Subfolders are included. Removing a folder only forgets it — your files are never touched.</p><div class="folder-list"></div></div>`);
+  const left = h(`<div class="panel fade-in"><h2>Photo folders</h2><p class="muted" style="margin:0">Every subfolder is included unless you untick it under <strong>Subfolders…</strong>. Removing a folder only forgets it — your files are never touched.</p><div class="folder-list"></div></div>`);
   const list = $(".folder-list", left);
   if (!folders.length) list.append(emptyState("🗂️", "No folders yet", "Add the folders where your photos live.", ""));
   for (const f of folders) {
@@ -1780,10 +1889,20 @@ async function renderSources(view) {
     const row = h(`<div class="folder"><div class="ficon">${f.exists ? "📁" : "⚠️"}</div>
       <div class="meta"><strong>${esc(f.name)}</strong><div class="path" title="${esc(f.path)}">&lrm;${esc(f.path)}</div>
         ${f.blocked ? `<div class="blocked">🔒 ${esc(f.blocked)}</div>` : ""}
-        <div class="muted" style="font-size:13px">${f.exists ? "" : "Not reachable right now (unplugged drive?) · "}${plural(f.photos, "photo")}${f.pending ? ` · ${fmt(f.pending)} to go` : ""}${f.errors ? ` · ${fmt(f.errors)} couldn't be read` : ""}</div>
+        <div class="muted" style="font-size:13px">${f.exists ? "" : "Not reachable right now (unplugged drive?) · "}${plural(f.photos, "photo")}${f.pending ? ` · ${fmt(f.pending)} to go` : ""}${f.errors ? ` · ${fmt(f.errors)} couldn't be read` : ""}${f.excluded?.length ? ` · ${plural(f.excluded.length, "subfolder")} left out` : ""}</div>
         ${f.pending ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ""}</div>
-      <button class="icon-btn" title="Remove folder" aria-label="Remove folder">${I.trash}</button></div>`);
-    $("button", row).onclick = async () => {
+      ${f.exists ? `<button class="btn small" data-subfolders title="Choose which subfolders to include">Subfolders…</button>` : ""}
+      <button class="icon-btn" data-remove title="Remove folder" aria-label="Remove folder">${I.trash}</button></div>`);
+    const sub = $("[data-subfolders]", row);
+    if (sub) sub.onclick = async () => {
+      const exclude = await openSubfolderChooser(f.path, { excluded: f.excluded || [], action: "Save" });
+      if (exclude === null) return;
+      const r = await api(`/api/folders/${f.id}/exclude`, { method: "PUT", body: { exclude } }).catch(fail);
+      if (!r) return;
+      toast(r.removed_photos ? `Saved. ${plural(r.removed_photos, "photo")} from the left-out folders forgotten (the files are untouched). Looking for new ones…` : "Saved. Lumen is looking for photos in the folders you ticked ✨", { ms: 6000 });
+      route();
+    };
+    $("[data-remove]", row).onclick = async () => {
       if (!(await confirmDialog(`Stop watching “${f.name}”?`, `Lumen will forget its ${plural(f.photos, "photo")} and remove them from your collections. The files on disk are not touched.`, "Remove folder", true))) return;
       await api(`/api/folders/${f.id}`, { method: "DELETE" }).catch(fail);
       toast(`Removed “${esc(f.name)}”`);

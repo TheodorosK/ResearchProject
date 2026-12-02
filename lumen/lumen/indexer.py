@@ -168,6 +168,16 @@ def _open_original(path):
     return im, {"taken_at": taken, "camera": camera, "lat": lat, "lon": lon, "lens": lens, **exposure}
 
 
+def excluded_paths(raw) -> frozenset:
+    """The subfolders unticked for a source folder, normalised for comparison."""
+    import json
+
+    try:
+        return frozenset(os.path.normcase(os.path.abspath(p)) for p in json.loads(raw or "[]"))
+    except (ValueError, TypeError):
+        return frozenset()
+
+
 def subfolders_to_scan(dirpath, dirnames, home=None):
     """Which subfolders of dirpath hold photos worth indexing (skips caches, thumbnails, hidden folders)."""
     for suffix, originals in config.LIBRARY_ORIGINALS.items():
@@ -308,8 +318,15 @@ def _catch_up(row):
         if row["meta_v"] >= config.META_VERSION and not want_faces:
             return pid, {}
         if row["meta_v"] < 10 and pixels.needs_redo(row["path"]):
-            # Read before colour management or Apple Photos edits were understood: read it again.
-            return pid, {"redo": True}
+            # Indexed before colour profiles and Apple Photos edits were understood: redraw its preview
+            # in place. The photo stays in the library, with its tags, people and ratings.
+            fresh = pixels.open_rgb(row["path"], draft=(config.PREVIEW_SIZE * 2, config.PREVIEW_SIZE * 2))
+            fresh.thumbnail((config.PREVIEW_SIZE, config.PREVIEW_SIZE), Image.Resampling.LANCZOS)
+            prev = preview_path(pid)
+            prev.parent.mkdir(parents=True, exist_ok=True)
+            tmp = prev.with_suffix(".tmp.webp")
+            fresh.save(tmp, "WEBP", quality=config.PREVIEW_QUALITY, method=4)
+            os.replace(tmp, prev)
         # Places and faces need the original; the rest is measured on the preview.
         im, meta = (None, {})
         if row["meta_v"] < 2 or want_faces:
@@ -520,10 +537,6 @@ class Indexer:
                     if meta is None:
                         # Can't open the original right now: mark done so we don't spin on it.
                         c.execute("UPDATE photos SET meta_v=?, faces_v=1 WHERE id=?", (config.META_VERSION, pid))
-                    elif meta.get("redo"):
-                        c.execute("UPDATE photos SET status='pending', width=NULL, meta_v=0, faces_v=0, "
-                                  "pets_v=0 WHERE id=?", (pid,))
-                        preview_path(pid).unlink(missing_ok=True)
                     elif meta:
                         self._new_faces += _write_meta(c, pid, meta)
             self._group_faces(force=False)
@@ -531,12 +544,12 @@ class Indexer:
     def _scan_all(self, only=None):
         self.state = "scanning"
         self.scanned_files = 0
-        for folder in db.q("SELECT id, path FROM folders ORDER BY id"):
+        for folder in db.q("SELECT id, path, excluded FROM folders ORDER BY id"):
             if only is not None and folder["id"] not in only:
                 continue
-            self._scan_folder(folder["id"], folder["path"])
+            self._scan_folder(folder["id"], folder["path"], excluded_paths(folder["excluded"]))
 
-    def _scan_folder(self, folder_id: int, root: str):
+    def _scan_folder(self, folder_id: int, root: str, excluded=frozenset()):
         self.current = root
         known = {
             r["path"]: (r["id"], r["size"], r["mtime"])
@@ -548,6 +561,9 @@ class Indexer:
             # Unplugged drive or renamed folder: keep the index rather than wiping it.
             return
         for dirpath, dirnames, filenames in os.walk(root):
+            if excluded and os.path.normcase(os.path.abspath(dirpath)) in excluded:
+                dirnames[:] = []                  # a subfolder you unticked: skip it and everything in it
+                continue
             dirnames[:] = subfolders_to_scan(dirpath, dirnames, home)
             if _inside_library_cache(dirpath):
                 continue

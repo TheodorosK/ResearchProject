@@ -796,3 +796,14 @@ textarea.input { height: auto; min-height: 72px; padding: 10px 14px; resize: ver
 .unstyle:hover { opacity: 1 !important; }
 .lb-side .seen-box .seen-caption { background: rgba(255,255,255,.08); color: inherit; border-color: rgba(255,255,255,.18); }
 .lb-side .seen-box .seen-caption::placeholder { color: rgba(255,255,255,.45); }
+
+/* Choosing subfolders */
+.sf-tools { font-size: 13px; margin-bottom: 8px; }
+.sf-tree { max-height: 52vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; padding: 6px; }
+.sf-row { display: flex; align-items: center; gap: 4px; min-height: 32px; border-radius: 8px; }
+.sf-row:hover { background: var(--surface-2); }
+.sf-row label { display: flex; align-items: center; gap: 8px; cursor: pointer; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-twist { width: 24px; height: 24px; flex: none; border: 0; background: none; color: inherit; cursor: pointer; border-radius: 6px; }
+button.sf-twist:hover { background: var(--surface-3); }
+.sf-n { font-size: 12px; white-space: nowrap; padding-right: 8px; }
+.folder .btn.small { flex: none; }

@@ -119,3 +119,21 @@ def test_essays_skip_copies_and_repeats():
     mat = np.concatenate([base, base[:1] + 0.01 * rng.normal(size=(1, 16)), base[1:2]])   # a near copy, an exact copy
     mat /= np.linalg.norm(mat, axis=1, keepdims=True)
     assert list(insights._distinct(np.arange(6), mat)) == [0, 1, 2, 3]
+
+
+def test_older_library_keeps_its_photos_when_previews_are_redrawn(client, monkeypatch):
+    # A library indexed before colour management: the photo stays ready (searchable, with its marks);
+    # only its preview is redrawn from the original.
+    from lumen import indexer
+
+    pid = client.ids[1]
+    row = dict(db.one("SELECT id, path, meta_v, faces_v, kind FROM photos WHERE id=?", (pid,)))
+    row["meta_v"] = 9
+    prev = indexer.preview_path(pid)
+    before = prev.stat().st_mtime_ns
+    monkeypatch.setattr(pixels, "needs_redo", lambda path: True)
+    time.sleep(0.01)
+    got_id, meta = indexer._catch_up(row)
+    assert got_id == pid and meta and "redo" not in meta and "phash" in meta
+    assert prev.stat().st_mtime_ns > before
+    assert db.one("SELECT status FROM photos WHERE id=?", (pid,))["status"] == "ready"

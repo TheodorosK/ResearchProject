@@ -1,5 +1,6 @@
 """HTTP API and static UI. Binds to localhost only: your photos stay on your machine."""
 import io
+import json
 import re
 import os
 import platform
@@ -19,7 +20,7 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
 from . import autostart, config, db, deep, describe, duplicates, facecheck, history, lan, marks, share, embedder, events, faces, jobs, ocr, places, quality, raw, rerank, search, signals, taste, exif, vibe, critique, insights, zine, export, echoes, look, calibration, seen, pixels
-from .indexer import delete_photos, preview_path, switch_model, watcher, worker
+from .indexer import delete_photos, preview_path, subfolders_to_scan, switch_model, watcher, worker
 from .vectors import index
 
 STATIC = Path(__file__).parent / "static"
@@ -305,6 +306,7 @@ def list_folders():
             "ready": counts.get("ready", 0),
             "pending": counts.get("pending", 0),
             "errors": counts.get("error", 0),
+            "excluded": json.loads(f["excluded"] or "[]"),
         })
     return out
 
@@ -325,6 +327,21 @@ def _blocked(path):
 
 class FolderIn(BaseModel):
     path: str
+    exclude: list[str] = Field(default_factory=list, max_length=5000)   # subfolders to leave out
+
+
+class ExcludeIn(BaseModel):
+    exclude: list[str] = Field(default_factory=list, max_length=5000)
+
+
+def _clean_excludes(root: str, paths) -> list[str]:
+    """Normalised subfolders of root, keeping only the top-most (a parent already covers its children)."""
+    out = sorted({_norm(p) for p in paths if p and _inside(_norm(p), root) and _norm(p) != root}, key=len)
+    top = []
+    for p in out:
+        if not any(_inside(p, t) for t in top):
+            top.append(p)
+    return top
 
 
 def _norm(p: str) -> str:
@@ -349,8 +366,10 @@ def add_folder(body: FolderIn):
     for f in existing:
         if _inside(path, _norm(f["path"])):
             raise HTTPException(409, f"Already included through “{f['path']}”.")
+    excluded = _clean_excludes(path, body.exclude)
     with db.tx() as c:
-        cur = c.execute("INSERT INTO folders(path, added_at) VALUES(?, ?)", (path, db.now()))
+        cur = c.execute("INSERT INTO folders(path, added_at, excluded) VALUES(?, ?, ?)",
+                        (path, db.now(), json.dumps(excluded)))
         fid = cur.lastrowid
         # Adding a parent of existing folders absorbs them, keeping their indexed photos.
         for f in existing:
@@ -359,7 +378,57 @@ def add_folder(body: FolderIn):
                 c.execute("DELETE FROM folders WHERE id=?", (f["id"],))
     worker.request_scan()
     watcher.sync()
-    return {"id": fid, "path": path}
+    return {"id": fid, "path": path, "excluded": excluded}
+
+
+@app.put("/api/folders/{folder_id}/exclude")
+def set_folder_excludes(folder_id: int, body: ExcludeIn):
+    """Choose again which subfolders of a source are left out. Photos in newly unticked subfolders are
+    forgotten (the files are not touched); newly ticked ones are scanned."""
+    f = db.one("SELECT id, path FROM folders WHERE id=?", (folder_id,))
+    if not f:
+        raise HTTPException(404, "No such folder")
+    excluded = _clean_excludes(_norm(f["path"]), body.exclude)
+    with db.tx() as c:
+        c.execute("UPDATE folders SET excluded=? WHERE id=?", (json.dumps(excluded), folder_id))
+    if excluded:
+        gone = [r["id"] for r in db.q("SELECT id, path FROM photos WHERE folder_id=?", (folder_id,))
+                if any(_inside(_norm(r["path"]), e) for e in excluded)]
+        delete_photos(gone)
+    else:
+        gone = []
+    worker.request_scan()
+    return {"excluded": excluded, "removed_photos": len(gone)}
+
+
+@app.get("/api/fs/children")
+def fs_children(path: str):
+    """Subfolders of a folder for the subfolder chooser: name, photos directly inside, and whether it has
+    subfolders of its own. Library caches and hidden folders are left out, as the scan does."""
+    p = _norm(path)
+    if not os.path.isdir(p):
+        raise HTTPException(404, "Folder not found")
+    try:
+        names = sorted((e.name for e in os.scandir(p) if not e.name.startswith(".") and e.is_dir()), key=str.lower)
+    except PermissionError:
+        raise HTTPException(403, _permission_hint())
+    out = []
+    for name in subfolders_to_scan(p, names, str(config.HOME)):
+        full = os.path.join(p, name)
+        images, subdirs = 0, False
+        try:
+            with os.scandir(full) as it:
+                for e in it:
+                    if e.name.startswith("."):
+                        continue
+                    if e.is_dir():
+                        subdirs = True
+                    elif os.path.splitext(e.name)[1].lower() in config.MEDIA_EXTENSIONS:
+                        images += 1
+        except OSError:
+            pass
+        out.append({"name": name, "path": full, "images": images, "subdirs": subdirs})
+    return {"path": p, "dirs": out}
 
 
 @app.delete("/api/folders/{folder_id}")
@@ -584,7 +653,8 @@ def photo_preview(photo_id: int):
     p = preview_path(photo_id)
     if not p.exists():
         raise HTTPException(404, "Preview not ready yet")
-    return FileResponse(p, media_type="image/webp", headers={"Cache-Control": "public, max-age=604800"})
+    # Revalidate (a cheap 304) so a redrawn preview shows up straight away.
+    return FileResponse(p, media_type="image/webp", headers={"Cache-Control": "no-cache"})
 
 
 class SeenFixIn(BaseModel):
