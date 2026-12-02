@@ -102,9 +102,16 @@ class FastEmbedder:
         self.device = "CPU"
         self.batch_size = config.BATCH_SIZE
 
+    def _ready(self):
+        return self._image is not None and self._text is not None
+
     def _load(self, force_cpu=False):
+        """Load both halves of the model. They are put in place together, so another thread never
+        sees one without the other (a half-loaded model made every page that needs text fail)."""
+        if self._ready() and not force_cpu:
+            return
         with self._lock:
-            if self._image is not None:
+            if self._ready() and (not force_cpu or self.device.startswith("CPU")):
                 return
             from fastembed import ImageEmbedding, TextEmbedding
 
@@ -116,15 +123,16 @@ class FastEmbedder:
             try:
                 cache = str(config.MODEL_DIR)
                 try:
-                    self._image = ImageEmbedding(self.spec["image"], cache_dir=cache, providers=providers)
-                    self._text = TextEmbedding(self.spec["text"], cache_dir=cache, providers=providers)
+                    image = ImageEmbedding(self.spec["image"], cache_dir=cache, providers=providers)
+                    text = TextEmbedding(self.spec["text"], cache_dir=cache, providers=providers)
                 except Exception:
                     if providers == ["CPUExecutionProvider"]:
                         raise
                     # The accelerator wouldn't take the model; the CPU always will.
                     providers, label = ["CPUExecutionProvider"], "CPU (accelerator unavailable)"
-                    self._image = ImageEmbedding(self.spec["image"], cache_dir=cache, providers=providers)
-                    self._text = TextEmbedding(self.spec["text"], cache_dir=cache, providers=providers)
+                    image = ImageEmbedding(self.spec["image"], cache_dir=cache, providers=providers)
+                    text = TextEmbedding(self.spec["text"], cache_dir=cache, providers=providers)
+                self._image, self._text = image, text
                 self.device = label
                 self.batch_size = config.BATCH_SIZE * (4 if providers[0] != "CPUExecutionProvider" else 1)
                 self.state = "ready"
@@ -141,9 +149,8 @@ class FastEmbedder:
         except Exception:
             if self.device.startswith("CPU"):
                 raise
-            # Some accelerators fail on particular inputs at run time: fall back for good.
-            with self._lock:
-                self._image = self._text = None
+            # Some accelerators fail on particular inputs at run time: fall back for good. The
+            # working pair is swapped for a CPU one in a single step, never left empty.
             self._load(force_cpu=True)
             return fn()
 

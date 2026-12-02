@@ -31,6 +31,17 @@ def _ensure_streams():
         sys.stderr = log
 
 
+def _already_running(url) -> bool:
+    import json
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(url + "/api/status", timeout=2) as r:
+            return "ready" in json.load(r)
+    except Exception:
+        return False
+
+
 def main():
     _ensure_streams()
     if os.environ.get("LUMEN_HANG_DUMP"):
@@ -50,6 +61,14 @@ def main():
     args = parser.parse_args()
 
     os.environ["LUMEN_PORT"] = str(args.port)
+    url = f"http://127.0.0.1:{args.port}"
+    if _already_running(url):
+        # Opened again while it's running (a second double-click): show the running one.
+        print(f"  Lumen is already running at {url}")
+        if not args.no_browser:
+            webbrowser.open(url)
+        return
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     import uvicorn
 
     if args.lan:
@@ -60,7 +79,6 @@ def main():
         if not lan.pin_is_set():
             print(f"\n  📱 Phone access PIN: {lan.set_pin()}  (change it in Sources → Phone access)")
 
-    url = f"http://127.0.0.1:{args.port}"
     if not args.no_browser:
         threading.Timer(1.5, webbrowser.open, (url,)).start()
     print(f"\n  ✨ Lumen is running at {url}  (Ctrl+C to stop)\n")

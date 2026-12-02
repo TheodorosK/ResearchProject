@@ -13,7 +13,7 @@ VERSION = re.search(r'__version__ = "([^"]+)"', (HERE.parent / "lumen" / "__init
 datas = [("../lumen/static", "lumen/static"), ("../lumen/data", "lumen/data")]
 binaries = []
 hiddenimports = collect_submodules("uvicorn") + collect_submodules("lumen") + ["pystray"]
-for pkg in ("fastembed", "rapidocr", "reverse_geocoder", "pillow_heif", "av", "onnxruntime", "segno", "rawpy", "exifread", "mediapipe"):
+for pkg in ("fastembed", "hf_xet", "rapidocr", "reverse_geocoder", "pillow_heif", "av", "onnxruntime", "segno", "rawpy", "exifread", "mediapipe"):
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b
