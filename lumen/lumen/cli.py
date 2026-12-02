@@ -26,6 +26,12 @@ def _ensure_streams():
 
 def main():
     _ensure_streams()
+    if os.environ.get("LUMEN_HANG_DUMP"):
+        # Diagnostics (used by the build's smoke test): if still running after N seconds, write
+        # where every thread is to stderr.
+        import faulthandler
+
+        faulthandler.dump_traceback_later(int(os.environ["LUMEN_HANG_DUMP"]), repeat=True, file=sys.stderr)
     frozen = getattr(sys, "frozen", False)
     parser = argparse.ArgumentParser(prog="lumen", description="Search your photos by describing them.")
     parser.add_argument("--port", type=int, default=8765)
