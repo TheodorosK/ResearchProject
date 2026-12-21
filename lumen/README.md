@@ -328,6 +328,12 @@ Settings → Privacy & Security** and click **Open Anyway** (on macOS 15 and lat
 longer works). If macOS says Lumen is damaged, run `xattr -dr com.apple.quarantine /Applications/Lumen.app`
 in Terminal. Lumen has no Dock icon: it lives in the menu bar and opens in your browser.
 
+**Building the Mac installer on your own Mac.** When GitHub has no Mac machine available, double-click
+**`Build Mac App.command`** in this folder (or run `bash packaging/build_mac.sh`). It needs Python 3.10
+or newer and takes about 10 minutes the first time. It builds `Lumen.app`, checks that it starts, signs
+it ad hoc and writes `packaging/dist/Lumen-<version>-macOS.dmg`, then shows it in Finder. An app built
+on your own Mac opens without the Open Anyway step.
+
 ## Development
 
 ```bash

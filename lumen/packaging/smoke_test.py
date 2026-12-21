@@ -70,7 +70,8 @@ def main(exe):
                     status = json.load(r)
                 print(f"Lumen answered after {time.time() - started:.0f} s:",
                       {k: status.get(k) for k in ("version", "state")})
-                ok = search_works()
+                # LUMEN_SMOKE_SEARCH=0 skips loading the model (a 1.5 GB download into the throwaway library).
+                ok = os.environ.get("LUMEN_SMOKE_SEARCH", "1") == "0" or search_works()
                 return 0 if ok else 1
             except Exception:
                 time.sleep(2)
