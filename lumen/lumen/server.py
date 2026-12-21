@@ -1700,4 +1700,14 @@ def get_job(job_id: int):
 
 
 # ---------------------------------------------------------------- UI
-app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
+class _AppFiles(StaticFiles):
+    """The app's own pages, scripts and styles. The browser checks for a newer copy each time (a quick
+    'not modified' when nothing changed), so after an update it never mixes old and new files."""
+
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
+app.mount("/", _AppFiles(directory=STATIC, html=True), name="static")

@@ -91,6 +91,12 @@ CREATE TABLE IF NOT EXISTS search_history (
     uses INTEGER NOT NULL DEFAULT 1,
     pinned INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS text_vectors (         -- what the model makes of a phrase, kept between runs
+    model TEXT NOT NULL,
+    text TEXT NOT NULL,
+    vec BLOB NOT NULL,
+    PRIMARY KEY (model, text)
+);
 CREATE TABLE IF NOT EXISTS seen_fixes (           -- your corrections to "What Lumen sees"
     photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
     tag TEXT NOT NULL,

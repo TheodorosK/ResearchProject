@@ -396,16 +396,25 @@ function parseHash() {
 
 async function route() {
   const { parts, params } = parseHash();
-  const view = $("#view");
+  // Each visit draws into its own container, so a slow page that finishes after you've moved on
+  // can't draw over the page you're on now.
+  const view = h('<div class="page"></div>');
   const name = parts[0] || "home";
   state.view = name;
   state.trayActions = [];
   document.body.classList.toggle("on-home", name === "home");
   $$(".nav a").forEach((a) => a.classList.toggle("active", a.dataset.nav === name || (name === "collection" && a.dataset.nav === "collections") || (name === "person" && a.dataset.nav === "people") || (name === "memory" && a.dataset.nav === "memories")));
   if (name !== "search") $("#top-search-input").value = "";
-  view.innerHTML = "";
+  $("#view").replaceChildren(view);
   closeLightbox();
   window.scrollTo(0, 0);
+  // While a page is being prepared, say so instead of showing an empty screen.
+  const loading = h('<div class="page-loading" role="status"><span class="spinner"></span><span>Loading…</span></div>');
+  const showLoading = setTimeout(() => { if (!view.childElementCount) view.append(loading); }, 300);
+  const firstContent = new MutationObserver(() => {
+    if ([...view.children].some((c) => c !== loading)) { loading.remove(); firstContent.disconnect(); }
+  });
+  firstContent.observe(view, { childList: true });
   try {
     if (name === "home") await renderHome(view);
     else if (name === "search") await renderSearch(view, params);
@@ -431,7 +440,12 @@ async function route() {
     view.append(e.status === 503
       ? emptyState("⏳", "Almost ready", esc(e.message), '<button class="btn" onclick="route()">Try again</button>')
       : emptyState("😵", "Something went wrong", esc(e.message)));
+  } finally {
+    clearTimeout(showLoading);
+    firstContent.disconnect();
+    loading.remove();
   }
+  if (!view.isConnected) return;          // you've moved on to another page meanwhile
   renderTray();
   renderTargetBanner();
 }

@@ -9,6 +9,16 @@ import numpy as np
 from lumen import config, embedder
 
 
+def _fresh_store(monkeypatch):
+    """No phrases remembered from earlier tests: these tests are about loading the model."""
+    from lumen import db
+
+    db.init()
+    with db.tx() as c:
+        c.execute("DELETE FROM text_vectors")
+    monkeypatch.setattr(embedder, "_text_store", embedder._TextStore())
+
+
 class _Stub:
     fail_on_accel = False
 
@@ -31,6 +41,7 @@ class _Text(_Stub):
 
 
 def test_half_loaded_model_is_never_visible(monkeypatch):
+    _fresh_store(monkeypatch)
     fake = types.ModuleType("fastembed")
     fake.ImageEmbedding, fake.TextEmbedding = _Image, _Text
     monkeypatch.setitem(sys.modules, "fastembed", fake)
@@ -66,6 +77,7 @@ class _FlakyText(_Stub):
 
 
 def test_a_failed_load_is_retried_not_left_half_done(monkeypatch):
+    _fresh_store(monkeypatch)
     fake = types.ModuleType("fastembed")
     fake.ImageEmbedding, fake.TextEmbedding = _Image, _FlakyText
     monkeypatch.setitem(sys.modules, "fastembed", fake)
@@ -79,3 +91,31 @@ def test_a_failed_load_is_retried_not_left_half_done(monkeypatch):
         assert "still being written" in str(ex)
     assert e.state.startswith("failed to load")
     assert e.embed_texts(["a dog"]).shape == (1, 4)         # tried again, not 'NoneType' has no 'embed'
+
+
+def test_phrases_are_remembered_between_runs(monkeypatch):
+    # Pages ask about the same phrases on every start: after the first time they need no model at all.
+    from lumen import db
+
+    db.init()
+    loads = []
+
+    class _CountingText(_Stub):
+        def __init__(self, *a, **k):
+            loads.append(1)
+            super().__init__(*a, **k)
+
+    fake = types.ModuleType("fastembed")
+    fake.ImageEmbedding, fake.TextEmbedding = _Image, _CountingText
+    monkeypatch.setitem(sys.modules, "fastembed", fake)
+    monkeypatch.setattr(embedder, "register_models", lambda: None)
+    monkeypatch.setattr(embedder, "pick_device", lambda: (["CPUExecutionProvider"], "CPU"))
+    key = next(iter(config.MODELS))
+    with db.tx() as c:
+        c.execute("DELETE FROM text_vectors WHERE model=?", (key,))
+    monkeypatch.setattr(embedder, "_text_store", embedder._TextStore())
+    first = embedder.FastEmbedder(key).embed_texts(["a quiet street", "a sunset", "a quiet street"])
+    assert first.shape == (3, 4) and len(loads) == 1
+    monkeypatch.setattr(embedder, "_text_store", embedder._TextStore())          # a fresh start of Lumen
+    again = embedder.FastEmbedder(key).embed_texts(["a sunset", "a quiet street"])
+    assert len(loads) == 1 and np.allclose(again[1], first[0])                     # no model needed

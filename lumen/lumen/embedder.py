@@ -165,9 +165,60 @@ class FastEmbedder:
             lambda: _normalize(np.stack(list(self._image.embed(images, batch_size=self.batch_size)))))
 
     def embed_texts(self, texts) -> np.ndarray:
-        self._load()
+        """Vectors for texts. Lumen asks about the same few hundred phrases (tags, feelings, styles,
+        quality) on every start, so what the model makes of each is kept on disk: pages open at once,
+        even before the model has loaded, and new phrases are worked out together in one batch."""
         texts = list(texts)
-        return self._retry_on_cpu(lambda: _normalize(np.stack(list(self._text.embed(texts)))))
+        have = _text_store.get(self.key, texts)
+        missing = [t for t in dict.fromkeys(texts) if t not in have]
+        if missing:
+            self._load()
+            vecs = self._retry_on_cpu(
+                lambda: _normalize(np.stack(list(self._text.embed(missing, batch_size=64)))))
+            _text_store.put(self.key, missing, vecs)
+            have.update(zip(missing, vecs))
+        return np.stack([have[t] for t in texts])
+
+
+class _TextStore:
+    """Text vectors kept in the database between runs, with an in-memory copy per model."""
+
+    def __init__(self):
+        self._mem = {}
+        self._lock = threading.Lock()
+
+    def _model(self, key):
+        from . import db
+
+        with self._lock:
+            if key not in self._mem:
+                try:
+                    rows = db.q("SELECT text, vec FROM text_vectors WHERE model=?", (key,))
+                    self._mem[key] = {r["text"]: np.frombuffer(r["vec"], np.float32) for r in rows}
+                except Exception:
+                    self._mem[key] = {}
+            return self._mem[key]
+
+    def get(self, key, texts):
+        m = self._model(key)
+        return {t: m[t] for t in texts if t in m}
+
+    def put(self, key, texts, vecs):
+        from . import db
+
+        m = self._model(key)
+        vecs = np.asarray(vecs, np.float32)
+        for t, v in zip(texts, vecs):
+            m[t] = v
+        try:
+            with db.tx() as c:
+                c.executemany("INSERT OR REPLACE INTO text_vectors(model, text, vec) VALUES(?,?,?)",
+                              [(key, t, v.tobytes()) for t, v in zip(texts, vecs)])
+        except Exception:
+            pass                                       # the copy in memory still works
+
+
+_text_store = _TextStore()
 
 
 class FakeEmbedder:
@@ -262,12 +313,20 @@ def embed_phrases(texts) -> np.ndarray:
 
 
 def embed_queries(texts) -> np.ndarray:
+    texts = [" ".join(t.split()) for t in texts]
+    e = get()
+    if isinstance(e, FastEmbedder):
+        # Work out every phrasing of every text in one batch; the per-text calls then find them ready.
+        e.embed_texts([p for t in texts for p in _phrasings(t)])
     return np.stack([embed_query(t) for t in texts])
+
+
+def _phrasings(text):
+    return [t.format(text) for t in TEMPLATES] if len(text.split()) <= 6 else [text]
 
 
 @functools.lru_cache(maxsize=512)
 def _cached_query(model_key: str, text: str) -> np.ndarray:
-    phrasings = [t.format(text) for t in TEMPLATES] if len(text.split()) <= 6 else [text]
-    v = _normalize(get(model_key).embed_texts(phrasings).mean(0))
+    v = _normalize(get(model_key).embed_texts(_phrasings(text)).mean(0))
     v.setflags(write=False)
     return v
